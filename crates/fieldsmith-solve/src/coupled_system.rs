@@ -2946,7 +2946,7 @@ impl CoupledEngineeringSystem for AnnularSwirlSprayCombustorSystem {
 /// pairs at full IEEE-754 precision. Mirrors `fieldsmith_doc::spatial::SpatialFn::format_lerp_exact`
 /// (fieldsmith-solve does not depend on fieldsmith-doc); used by the pack 3D builders to project
 /// solved 1D/2D profiles onto spatial BC exprs (`temp_fn`/`q_fn`/`h_fn`/`tinf_fn`).
-fn format_lerp_axis(axis: &str, samples: &[(f64, f64)]) -> Option<String> {
+pub(crate) fn format_lerp_axis(axis: &str, samples: &[(f64, f64)]) -> Option<String> {
     if samples.len() < 2 {
         return None;
     }

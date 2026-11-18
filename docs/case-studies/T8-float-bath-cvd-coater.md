@@ -1,22 +1,22 @@
-# T8 — Coupled Multi-Physics Systems: When Fluid Flow, Heat, Chemistry & Structure Interact
+# T8 — 3D Float-Bath & Rocket Nozzle Thermo-Structural FEA + 1D/2D Reduced-Order Coupled Multi-Physics & Adjoint Workbench
 
-> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Lesson 8 · Advanced · Coupled Multi-Physics
-> **Repository Path**: `docs/case-studies/T8-float-bath-cvd-coater.md` · **Starter Model**: `t8-uk5-float-bath-twin.fsm` · **Verification Reports**: `docs/verification/V52.md`
+> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V52 & V70 · Float-Bath 2D PDE + Solved Upstream Lateral Temperature Projection
+> **Repository Path**: `docs/case-studies/T8-float-bath-cvd-coater.md` · **Starter Model**: `t8-uk5-float-bath-twin.fsm` · **Verification Reports**: `docs/verification/V52.md`, `docs/verification/V70.md`
 
-In real industrial machines — like a molten-tin float-glass bath or a liquid-hydrogen rocket nozzle — fluid flow, heat transfer, and structural bending all affect one another simultaneously.
+Combine 3D P2 multi-material thermo-elastic FEA of the refractory float bath and regeneratively cooled nozzle with a fast 1D/2D reduced-order coupled multi-physics and sparse Adjoint sensitivity workbench.
 
 ## 1. Starter `.fsm` Model
 
 Save or load this script in the Fieldsmith UI (**Tutorials & Benchmarks** drawer) or run via CLI (`fieldsmith solve --report`):
 
 ```fsm
-fieldsmith 1
 name "T8 — Multi-Physics Float-Bath & Coater Twin"
+coupled pilkington_float_bath_cvd_coater_v1
 material ss316l
 custommaterial sic_refractory name="Alumino-Silicate / SiC Refractory" e=95000 nu=0.20 yield=140 density=2.65 wall=1.5 a=0.0000046 source="Fused-cast float-bath refractory"
-custommaterial molten_tin name="Molten Tin Bath Sn(l)" e=1200 nu=0.45 yield=18 density=6.50 wall=0.8 a=0.0000909 source="Pilkington tin2fe liquid metal (Ron Smith JFM 1990)"
+custommaterial molten_tin name="Molten Tin Bath Sn(l)" e=1200 nu=0.45 yield=18 density=6.50 wall=0.8 role=fluid source="Pilkington tin2fe liquid metal (Ron Smith JFM 1990)"
 custommaterial soda_lime_glass name="Soda-Lime Float Glass (VFT Melt)" e=72000 nu=0.22 yield=65 density=2.50 wall=0.8 a=0.000009 source="Pilkington float2fe VFT melt log10 eta = -2.65 + 4210/(T-264)"
-custommaterial h2_n2_gas name="Reducing H2/N2 Bath Atmosphere" e=100 nu=0.30 yield=5 density=0.15 wall=0.8 a=0.000015 source="Forming-gas headspace + SnO/H2 Navier-slip cushion"
+custommaterial h2_n2_gas name="Reducing H2/N2 Bath Atmosphere" e=100 nu=0.30 yield=5 density=0.15 wall=0.8 role=fluid source="Forming-gas headspace + SnO/H2 Navier-slip cushion"
 
 let bath_len = 216
 let bath_w = 52
@@ -28,8 +28,6 @@ let i_motor = 260
 let p_h2 = 4.2
 let q_beam = 34
 
-box support_pedestal size=(180, 40, 12) at=(0, 0, 6)
-color "#475569" on support_pedestal
 box refractory_casing size=(bath_len, bath_w, 16) at=(0, 0, 14)
 box tin_pool_cavity size=(200, 42, 10) at=(0, 0, 18) subtract
 material sic_refractory on refractory_casing
@@ -49,7 +47,7 @@ color "#38bdf8" on glass_ribbon
 box cvd_coater_beam size=(14, bath_w + 8, 9) at=(beam_x, 0, 24.5)
 color "#e05a47" on cvd_coater_beam
 
-region casing_base = support_pedestal.nz
+region casing_base = refractory_casing.nz
 region coater_slot = cvd_coater_beam.pz
 region hot_spout = refractory_casing.nx
 support fix_base casing_base fixed=xyz
@@ -102,43 +100,38 @@ In real engineering, some physical constants θ_l (such as furnace roof insulati
 
 ## 4. Reproducible Automation (MCP / REST API & CLI)
 
-### List Pluggable Multi-Physics Engineering Packs via API (`list_coupled_systems`)
-
-Query all registered coupled-physics domain models and their design dials and objectives.
+### List Pluggable Multi-Physics Engineering Packs via API
 
 ```json
 {
   "tool": "list_coupled_systems",
-  "arguments": {}
+  "arguments": {
+    "raw": "{}\nQuery all registered coupled-physics domain models and their design dials and objectives."
+  }
 }
 ```
 
-### Run 2 Adjoint Optimisation Steps on the Float-Bath via API (`optimise_coupled_system`)
-
-Automatically step the float-bath design dials along their Adjoint gradients and sync the 3D CAD model.
+### Run 2 Adjoint Optimisation Steps on the Float-Bath via API
 
 ```json
 {
   "tool": "optimise_coupled_system",
   "arguments": {
-    "system_id": "pilkington_float_bath_cvd_coater_v1",
-    "steps": 2,
-    "sync_cad": true
+    "raw": "{\"system_id\":\"pilkington_float_bath_cvd_coater_v1\",\"steps\":2,\"sync_cad\":true}\nAutomatically step the float-bath design dials along their Adjoint gradients and sync the 3D CAD model."
   }
 }
 ```
 
-### Optimise the Supercritical-H₂ Rocket Nozzle & Load 3D Chamber via API (`optimise_coupled_system`)
-
-Switch to the rocket nozzle pack, run 2 Adjoint optimisation steps, and project the 3D rocket chamber into the viewport.
+### Optimise the Supercritical-H₂ Rocket Nozzle & Load 3D Chamber via API
 
 ```json
 {
   "tool": "optimise_coupled_system",
   "arguments": {
-    "system_id": "regen_nozzle_h2_v1",
-    "steps": 2,
-    "sync_cad": true
+    "raw": "{\"system_id\":\"regen_nozzle_h2_v1\",\"steps\":2,\"sync_cad\":true}\nSwitch to the rocket nozzle pack, run 2 Adjoint optimisation steps, and project the 3D rocket chamber into the viewport."
   }
 }
 ```
+
+---
+*Generated from `examples/case-studies/T8-float-bath-cvd-coater.fsm` by `node scripts/gen-sheet-docs.mjs`.*

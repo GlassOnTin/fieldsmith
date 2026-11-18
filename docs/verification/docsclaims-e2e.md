@@ -17,15 +17,15 @@ shipped report number.
 
 | Check | Result | Measured |
 | :-- | :-- | :-- |
-| every relative link in docs/README.md resolves | pass | 178 links, 0 dead
-| every "Verified by" V# is linked in its own row | pass | 29 claiming rows, 0 mismatched
+| every relative link in docs/README.md resolves | pass | 179 links, 0 dead
+| every "Verified by" V# is linked in its own row | pass | 30 claiming rows, 0 mismatched
 | every "Verified by" V# has a shipped report | pass | 0 unshipped
-| every shipped V# report has a live emitter | pass | 69 reports, 0 without an emitter
-| every v<n> verification test ships its V<n> report | pass | 51 test files, 0 without a report
+| every shipped V# report has a live emitter | pass | 70 reports, 0 without an emitter
+| every v<n> verification test ships its V<n> report | pass | 52 test files, 0 without a report
 | every V# cited in README.md / VISION.md has a shipped report | pass | 0 unshipped citations
 | every scripts/ path cited in README.md / VISION.md exists | pass | 3 citations, 0 dead
 | every V1–V<n> suite-range claim matches the shipped suite | pass | 6 range claims, 0 stale
-| docs-claim scan completed | pass | 69 shipped reports (max V68), 111 emitter sources, 29 claiming rows
+| docs-claim scan completed | pass | 70 shipped reports (max V70), 112 emitter sources, 30 claiming rows
 
 ## Limits
 

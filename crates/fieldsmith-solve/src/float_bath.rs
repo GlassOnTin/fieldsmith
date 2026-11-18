@@ -5345,6 +5345,35 @@ impl CoupledEngineeringSystem for FloatBathCoaterDesignSystem {
     fn build_3d_fsm(&self, design_p: &[f64]) -> Option<String> {
         Some(build_float_bath_3d_fsm(design_p))
     }
+
+    fn build_3d_fsm_from_state(
+        &self,
+        state: &[f64],
+        design_p: &[f64],
+        epistemic_theta: &[f64],
+    ) -> Option<String> {
+        if state.len() < self.num_dofs() {
+            return Some(build_float_bath_3d_fsm(design_p));
+        }
+        // Project the solved upstream (i=0) lateral glass/tin temperature onto the hot_spout
+        // casing face (x = −116 mm, y ∈ [−32, 32]) as a continuous temp_fn="lerp(y,…)". The 2D
+        // grid is real industrial scale (y in metres); normalize onto the 216 mm miniature face.
+        let vf = self.extract_visual_fields(state, design_p, epistemic_theta);
+        let ny = vf.ny;
+        let r_ny = vf.r_ny;
+        let y0 = &vf.y_m[0];
+        let y_min = y0.iter().cloned().fold(f64::INFINITY, f64::min);
+        let y_max = y0.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let span = (y_max - y_min).max(1e-6);
+        let mut samples: Vec<(f64, f64)> = Vec::with_capacity(ny);
+        for j in 0..ny {
+            let t = if j < r_ny { vf.glass_temp_c[0][j] } else { vf.tin_temp_c[0][j] };
+            let y3d = -32.0 + 64.0 * (y0[j] - y_min) / span;
+            samples.push((y3d, t));
+        }
+        let spout_fn = crate::coupled_system::format_lerp_axis("y", &samples);
+        Some(build_float_bath_3d_fsm_inner(design_p, spout_fn))
+    }
 }
 
 /// Result of solving the 1D spanwise radiative-convective conduction + 4th-order Euler–Bernoulli
@@ -5483,6 +5512,10 @@ pub fn solve_coater_beam_spanwise_bvp(
 /// connected continuum and all boundary condition regions (`casing_base`, `coater_slot`, `hot_spout`)
 /// lie on unobstructed exterior faces that resolve cleanly at `30,000`+ DOFs in `fieldsmith-core`.
 pub fn build_float_bath_3d_fsm(design_p: &[f64]) -> String {
+    build_float_bath_3d_fsm_inner(design_p, None)
+}
+
+fn build_float_bath_3d_fsm_inner(design_p: &[f64], spout_temp_fn: Option<String>) -> String {
     let h_sill_mm = design_p.first().copied().unwrap_or(65.0);
     let x_beam_m = design_p.get(1).copied().unwrap_or(28.5);
     let q_beam_kw = design_p.get(2).copied().unwrap_or(34.0);
@@ -5500,6 +5533,10 @@ pub fn build_float_bath_3d_fsm(design_p: &[f64]) -> String {
     let ribbon_w_mm = (32.0 + top_roll_cant_deg * 2.0).round().clamp(24.0, 36.0) as i32;
     let hot_spread_w_mm = (ribbon_w_mm + 8).clamp(32, 42);
     let coater_water_c = (185.0 - (q_beam_kw - 28.0) * 2.2).round().clamp(110.0, 230.0) as i32;
+    let spout_fn_attr = match spout_temp_fn {
+        Some(f) => format!(" temp_fn=\"{f}\""),
+        None => String::new(),
+    };
 
     format!(
         r##"fieldsmith 1
@@ -5573,7 +5610,7 @@ region hot_spout = refractory_casing.nx
 
 support fix_base casing_base fixed=xyz
 load coater_weight coater_slot force=(0, 0, -28000) case="Coater Thermal & Gravity"
-temperature spout_hot hot_spout temp=310
+temperature spout_hot hot_spout temp=310{spout_fn_attr}
 temperature coater_water coater_slot temp={coater_water_c}
 solve tref=20
 "##
