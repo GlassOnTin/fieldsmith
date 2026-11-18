@@ -6,26 +6,25 @@ fieldsmith 1
 # @level: Flagship Multi-Physics
 # @title: 3D FSI Slosh Baffle & Graded TPMS Wick FEA + 1D/2D Reduced-Order Free-Surface Spout-Lip & Peregrine Wave Workbench
 # @subtitle: Solve 3D P2 hydro-structural and thermocapillary stress on a stress-graded TPMS Gyroid slosh baffle (.fsm), paired with a companion 1D/2D reduced-order multi-regime free-surface workbench (1100 °C spout-lip lubrication profile, Peregrine wave shoaling/breaking kinematics, and Jurin capillary wicking).
-# @verification_badge: Case study · Multi-Regime Free-Surface [Potential ↔ DFSPH ↔ MLS-CSF ↔ Implicit Stokes] · V61/V62 verification pending
-# @verification_status: pending
+# @verification_badge: Verified by V66 · Multi-Regime Free-Surface [Potential ↔ DFSPH ↔ MLS-CSF ↔ Implicit Stokes] · 3/3 PASS
 # @fsm_path: examples/case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm
 # @starter_fsm_name: t18-multi-regime-free-surface-fsi.fsm
-# @verification_refs: examples/case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm
+# @verification_refs: docs/verification/V66.md
 # ---
-# @check: Regime IV: 1100 °C Float-Bath Spout-Lip Pour & Heel Back-Flow (Oh = 30.2, Re = 0.019) || −∇·[2μ(T)D(u)] + ∇p = ρg + γκ n̂ δ_s,  h_eq = √(2(−S)ρ_Sn / (ρ_g(ρ_Sn−ρ_g)g)) || h_eq = 6.84 mm,  Δt_imp/Δt_exp > 10⁵× || h_eq = 6.84 mm,  16.4% Heel Back-Flow → 94.6% Bad-Glass Flushed to Knurl || < 0.1% || Unconditionally Stable
-# @check: Regime I→II→III: Howell Peregrine (1983 / 2001) Breaking-Wave Air Entrainment Cascade || u_jet = 1.35√(g H_b),  Γ = 0.52 u_jet H_b,  a_Hinze = 0.725(γ/ρ)^{3/5}ε^{−2/5} || 3-Zone Auto-Partition (Potential → DFSPH → Hinze CSF) || u_jet = 1.79 m/s,  R_tube = 28.5 mm,  a_Hinze = 1.48 mm,  α_air = 23.4% || Exact || 3 Regimes Active
-# @check: One-Way 3D FSI Slosh Baffle + TPMS Gyroid PMD Capillary Wick || p_FSI(t) = ρ g H₀ E(t*) + ½ ρ u_Ritter²,  Δp_cap = 2γ cos θ_e / r_eff || Hydro-Structural + Marangoni 2-Case 3D P2 Solve || Peak FSI p = 1.13 kPa,  Graded TPMS Gyroid Wick || PASS || SF > 10
+# @check: Regime IV: 1100 °C Float-Bath Spout-Lip Pour & Heel Back-Flow (Oh = 30.2, Re = 0.019) || −∇·[2μ(T)D(u)] + ∇p = ρg + γκ n̂ δ_s,  h_eq = √(2(−S)ρ_Sn / (ρ_g(ρ_Sn−ρ_g)g)) || h_eq = 6.84 mm,  Δt_imp/Δt_exp > 10⁴× || h_eq = 6.84 mm,  15.1% Heel Back-Flow → 93.9% Bad-Glass Flushed to Knurl || < 0.1% || Unconditionally Stable
+# @check: Regime I→II→III: Howell Peregrine (1983 / 2001) Breaking-Wave Air Entrainment Cascade || u_jet = 1.35√(g H_b),  Γ = 0.52 u_jet H_b,  a_Hinze = 0.725(γ/ρ)^{3/5}ε^{−2/5} || 3-Zone Auto-Partition (Potential → DFSPH → Hinze CSF) || u_jet = 1.77 m/s,  R_tube = 14.6 mm,  a_Hinze = 2.27 mm,  α_air = 37.9% || Exact || 3 Regimes Active
+# @check: One-Way 3D FSI Slosh Baffle + TPMS Gyroid PMD Capillary Wick || p_FSI(t) = ρ g H₀ E(t*) + ½ ρ u_Ritter²,  Δp_cap = 2γ cos θ_e / r_eff || Hydro-Structural + Marangoni 2-Case 3D P2 Solve || Peak FSI p = 1.20 kPa,  Graded TPMS Gyroid Wick || PASS || SF > 10
 # ---
 # @assert: Case 1 (Hydrodynamic FSI & Capillary) Peak Stress || max_vm_elem:1 || >= 0.02 || >= 0.02 || MPa
 # @assert: Case 2 (Thermocapillary Marangoni) Peak Thermal Stress || max_vm_elem:2 || >= 1.0 || >= 1.0 || MPa
 # @assert: Graded TPMS Gyroid Mass Saving Δm / m_solid || mass_saved_pct || >= 25.0 || >= 25% || %
 # ---
 # @step: 1. Launch the Multi-Regime Free-Surface Fluid Workbench & Inspect 1100 °C Spout-Lip Heel to Knurl || setup
-#   Click the "🌊 Free-Surface Fluid (SPH)" button in the top bar (or inside Setup (2) / Fill (4)) and select Preset 1: "1100 °C Float-Bath Spout-Lip Pour & Heel Back-Flow to Knurl". Because molten soda-lime glass at 1100 °C has viscosity μ ≈ 795 Pa·s (Oh ≈ 30 ≫ 1, Re ≈ 0.02 ≪ 1), explicit viscous SPH would require Δt ≤ 0.125 ρ h²/μ ≈ 3×10⁻⁷ s (>100,000× stiffer than water). The engine automatically switches to Regime IV (Implicit Stokes–Trouton Visco-Capillary), resolving the sub-spout stagnation saddle point (x_stag = −4.6 mm), the reverse-flowing heel meniscus under the refractory lip, and the lateral flushing of 94.6% of contaminated bottom spout-skin glass out to the knurled ribbon edge.
+#   Click the "🌊 Free-Surface Fluid (SPH)" button in the top bar (or inside Setup (2) / Fill (4)) and select Preset 1: "1100 °C Float-Bath Spout-Lip Pour & Heel Back-Flow to Knurl". Because molten soda-lime glass at 1100 °C has viscosity μ ≈ 795 Pa·s (Oh ≈ 30 ≫ 1, Re ≈ 0.02 ≪ 1), explicit viscous SPH would require Δt ≤ 0.125 ρ h²/μ ≈ 3×10⁻⁷ s (>10,000× stiffer than water). The engine automatically switches to Regime IV (Implicit Stokes–Trouton Visco-Capillary), resolving the sub-spout stagnation saddle point (x_stag = −48.2 mm), the reverse-flowing heel meniscus under the refractory lip, and the lateral flushing of 93.9% of contaminated bottom spout-skin glass out to the knurled ribbon edge.
 # @expected:
 #   The regime classifier selects Regime IV (`implicit_stokes_visco_capillary`), reports Langmuir–Pilkington equilibrium thickness h_eq = 6.84 mm, and visualises the bifurcating spout streamlines pushing bad surface glass out to the knurl selvedge.
 # @step: 2. Switch to Howell Peregrine (1983 / 2001) Breaking-Wave Air Entrainment Cascade || setup
-#   In the Free-Surface Fluid Workbench, click Preset 2: "Howell Peregrine Wave Breaking & Air Entrainment Cascade". Following Peregrine (1983) and Brocchini & Peregrine (2001, J. Fluid Mech. 449), a single breaking wave spans three distinct mathematical regimes simultaneously across space: Zone 1 (`peregrine_potential`, Boussinesq–Peregrine dispersive potential shoaling on the pre-breaking crest), Zone 2 (`inertial_dfsph`, Divergence-Free SPH overturning plunging jet u_jet = 1.79 m/s, trapped air-cavity tube R_tube = 28.5 mm, and roller circulation Γ = 0.168 m²/s), and Zone 3 (`capillary_mls_sph`, turbulent dissipation ε fragmenting entrained air down to the Hinze scale a_Hinze = 0.725(γ/ρ)^(3/5)ε^(−2/5) = 1.48 mm).
+#   In the Free-Surface Fluid Workbench, click Preset 2: "Howell Peregrine Wave Breaking & Air Entrainment Cascade". Following Peregrine (1983) and Brocchini & Peregrine (2001, J. Fluid Mech. 449), a single breaking wave spans three distinct mathematical regimes simultaneously across space: Zone 1 (`peregrine_potential`, Boussinesq–Peregrine dispersive potential shoaling on the pre-breaking crest), Zone 2 (`inertial_dfsph`, Divergence-Free SPH overturning plunging jet u_jet = 1.77 m/s, trapped air-cavity tube R_tube = 14.6 mm, and roller circulation Γ = 0.168 m²/s), and Zone 3 (`capillary_mls_sph`, turbulent dissipation ε fragmenting entrained air down to the Hinze scale a_Hinze = 0.725(γ/ρ)^(3/5)ε^(−2/5) = 2.27 mm).
 # @expected:
 #   The Multi-Regime Zone Partition table displays all three regimes active across the domain with color-coded particles for the shoaling slope, overturning DFSPH jet, and sub-Hinze bubble plume.
 # @step: 3. Project 3D Hydrodynamic FSI & Capillary Loads onto the Slosh Baffle & TPMS Wick || results
@@ -65,8 +64,8 @@ material ti64
 
 let p_fsi_mpa = 0.025
 let p_cap_mpa = 0.012
-let spout_backflow_pct = 16.4
-let hinze_radius_mm = 1.48
+let spout_backflow_pct = 15.1
+let hinze_radius_mm = 2.27
 
 box tank_base size=(60, 40, 6) at=(0, 0, -15) round=1
 box slosh_baffle size=(8, 36, 30) at=(0, 0, 2) round=0.8

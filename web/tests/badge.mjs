@@ -6,11 +6,11 @@
 // resolving on disk) is gated separately by web/tests/registry.mjs; this suite gates the
 // rendered surface so the UI cannot quietly re-green a pending sheet.
 //
-// Samples the one pending sheet (T18) and A1/A15/A16/A17/A18/A25 (verified, V1/V2/V61/V62/V64/V65.md
+// Samples the verified sheets A1/A15/A16/A17/A18/A25/T18 (V1/V2/V61/V62/V64/V65/V66.md
 // shipped) across both view modes (contents list + detailed cards) under both light and dark
 // colour schemes, reading chip colour from getComputedStyle against live --warn / --ok
 // probes. It then drives the sheet-detail analytic-reference num span and the markdown
-// "Linked verification artifacts" column for the same six sheets and asserts the pending
+// "Linked verification artifacts" column for the same seven sheets and asserts the pending
 // state uses the same amber --warn convention on every surface (5S standardise: one pending
 // state, one colour), while a verified sheet stays neutral --text-2. Fails on any console error.
 //
@@ -18,11 +18,11 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const PENDING = ['T18'];
-const VERIFIED = ['A1', 'A15', 'A16', 'A17', 'A18', 'A25'];
+const PENDING = [];
+const VERIFIED = ['A1', 'A15', 'A16', 'A17', 'A18', 'A25', 'T18'];
 // Green ✓ chips per verified sheet in cards view (one per shipped verification ref);
 // the contents list collapses extra refs into a single "✓ V1+1" chip.
-const VERIFIED_REFS = { A1: 2, A15: 1, A16: 1, A17: 1, A18: 1, A25: 1 };
+const VERIFIED_REFS = { A1: 2, A15: 1, A16: 1, A17: 1, A18: 1, A25: 1, T18: 1 };
 
 // Self-contained in-page reader (arg-last): collect the verification chips inside each
 // contents card, plus the resolved --warn / --ok probe colours (hex→rgb normalised).

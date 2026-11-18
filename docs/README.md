@@ -4,11 +4,11 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V65`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V66`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
 - **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`)](#3-multiphysics-case-studies-t8t13-t16t18)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V65.md`)](#4-automated-verification-suite-reports-v1v65)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V66.md`)](#4-automated-verification-suite-reports-v1v66)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
@@ -84,11 +84,11 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 | **T13** | [T13 — Solar-Focused Optical Lens Candle Ignition, Buoyant Flame, Smoke Plume & Real-Time Video](case-studies/T13-solar-parabolic-candle-igniter.md) | V56 Verified (144-DOF Monolithic Newton · 40 Transient Frames · 5 Recap Milestones) | [`T13-solar-parabolic-candle-igniter.fsm`](../examples/case-studies/T13-solar-parabolic-candle-igniter.fsm) | [`V56`](verification/V56.md) |
 | **T16** | [T16 — 4-Inch DeadCat FPV Drone & Gemini Dual-Band (900 MHz + 2.4 GHz) Antenna VNA, 50 Ω Smith Chart & 3D Lobe Optimisation](case-studies/T16-deadcat-fpv-drone-gemini-antenna.md) | Verified by V59 (Dual-Band VNA S₁₁/S₂₁ + 50 Ω Smith Chart + 3D Polar Lobes + CFRP Eddy Loss + Auto-Optimiser) | [`T16-deadcat-fpv-drone-gemini-antenna.fsm`](../examples/case-studies/T16-deadcat-fpv-drone-gemini-antenna.fsm) | [`V59`](verification/V59.md) |
 | **T17** | [T17 — Open-Hardware Regeneratively Cooled Liquid Rocket Chamber: GOX/Ethanol De Laval Contour & Stress-Graded TPMS Gyroid Jacket](case-studies/T17-regenerative-rocket-nozzle.md) | Verified by V60 (De Laval Pappus Volume + Bicylinder Lamé + Robin–Neumann Regenerative Cooling + Tubular Modal) | [`T17-regenerative-rocket-nozzle.fsm`](../examples/case-studies/T17-regenerative-rocket-nozzle.fsm) | [`V60`](verification/V60.md), [`V20`](verification/V20.md) |
-| **T18** | [T18 — 3D FSI Slosh Baffle & Graded TPMS Wick FEA + 1D/2D Reduced-Order Free-Surface Spout-Lip & Peregrine Wave Workbench](case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.md) | Pending verification · multi-regime free-surface (spout-lip lubrication, Peregrine wave shoaling/breaking, Jurin capillary wicking) | [`T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm`](../examples/case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm) | — |
+| **T18** | [T18 — 3D FSI Slosh Baffle & Graded TPMS Wick FEA + 1D/2D Reduced-Order Free-Surface Spout-Lip & Peregrine Wave Workbench](case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.md) | Verified by V66 · Multi-Regime Free-Surface (spout-lip Regime IV, Peregrine I→II→III air entrainment, 3D FSI baffle) | [`T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm`](../examples/case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm) | [`V66`](verification/V66.md) |
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V65`)
+## 4. Automated Verification Suite Reports (`V1`–`V66`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 
