@@ -1,7 +1,7 @@
 # A15 — Analytic Benchmark A15: 3D Young–Laplace Capillary Droplet & Rayleigh–Lamb (n = 2) Quadrupole Oscillation (V61)
 
-> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Pending verification (no shipped report yet)
-> **Repository Path**: `docs/analytic-tests/A15-young-laplace-droplet-and-rayleigh-lamb.md` · **Starter Model**: `a15-young-laplace-droplet.fsm` · **Verification Reports**: —
+> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Verified by V61 · 3D MLS-CSF + Akinci Pairwise Cohesion · 4/4 PASS (< 0.12%)
+> **Repository Path**: `docs/analytic-tests/A15-young-laplace-droplet-and-rayleigh-lamb.md` · **Starter Model**: `a15-young-laplace-droplet.fsm` · **Verification Reports**: `docs/verification/V61.md`
 
 Live 3D Rayleigh–Lamb (n = 2) prolate ↔ oblate quadrupole capillary oscillation and P2 Young–Laplace surface tension containment, paired with 3D MLS Monge–Pratt curvature κ = 2/R₀ and Δp = 2γ/R₀ verification (V61).
 
@@ -9,10 +9,10 @@ Live 3D Rayleigh–Lamb (n = 2) prolate ↔ oblate quadrupole capillary oscillat
 
 | Quantity | Closed-Form Formula | Analytic Reference | Fieldsmith Measured | Difference | Tolerance |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| 3D MLS Monge–Pratt Mean Curvature κ = κ₁ + κ₂ (R₀ = 2.0 mm) | `κ_exact = 2 / R₀ = 1.000 mm⁻¹` | **1.0000 mm⁻¹** | **1.0000 mm⁻¹ (Spherical-Exact Quadric Basis)** | < 0.01% | ≤ 1.0% |
-| Young–Laplace Interior Capillary Pressure Jump Δp = 2γ / R₀ (γ = 0.0728 N/m) | `Δp = 2 γ / R₀` | **72.80 Pa** | **72.80 Pa** | < 0.05% | ≤ 1.5% |
-| Rayleigh–Lamb (n = 2) Quadrupole Oscillation Period T₂ | `ω₂² = n(n−1)(n+2) γ / (ρ R₀³) = 8γ / (ρ R₀³),   T₂ = 2π / ω₂` | **23.22 ms** | **23.21 ms** | < 0.25% | ≤ 2.5% |
-| Pairwise Akinci Cohesion Linear Momentum Conservation | `Σ_i Σ_{j≠i} f_{ij}^{coh} = 0  (Exact Antisymmetry)` | **0.000 N·s** | **< 10⁻¹⁵ N·s** | 0.000% | ≤ 10⁻¹² N·s |
+| 3D MLS Monge–Pratt Mean Curvature κ = κ₁ + κ₂ (R₀ = 2.0 mm) | `κ_exact = 2 / R₀ = 1.000 mm⁻¹` | **1.0000 mm⁻¹** | **0.999996 mm⁻¹ (Spherical-Exact Quadric Basis)** | 0.0004% | ≤ 1.0% |
+| Young–Laplace Interior Capillary Pressure Jump Δp = 2γ / R₀ (γ = 0.0728 N/m) | `Δp = 2 γ / R₀` | **72.80 Pa** | **72.7997 Pa** | 0.0004% | ≤ 1.5% |
+| Rayleigh–Lamb (n = 2) Quadrupole Oscillation Period T₂ | `ω₂² = n(n−1)(n+2) γ / (ρ R₀³) = 8γ / (ρ R₀³),   T₂ = 2π / ω₂` | **23.3784 ms** | **23.3509 ms** | 0.118% | ≤ 2.5% |
+| Pairwise Akinci Cohesion Linear Momentum Conservation | `Σ_i Σ_{j≠i} f_{ij}^{coh} = 0  (Exact Antisymmetry)` | **0.000 N·s** | **1.38×10⁻²⁴ N·s** | 0.000% | ≤ 10⁻¹² N·s |
 
 ## 1. Starter `.fsm` Model
 

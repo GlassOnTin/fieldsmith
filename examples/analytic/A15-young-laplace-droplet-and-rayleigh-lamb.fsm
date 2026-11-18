@@ -6,16 +6,15 @@ fieldsmith 1
 # @level: Analytic Verification
 # @title: Analytic Benchmark A15: 3D Young–Laplace Capillary Droplet & Rayleigh–Lamb (n = 2) Quadrupole Oscillation (V61)
 # @subtitle: Live 3D Rayleigh–Lamb (n = 2) prolate ↔ oblate quadrupole capillary oscillation and P2 Young–Laplace surface tension containment, paired with 3D MLS Monge–Pratt curvature κ = 2/R₀ and Δp = 2γ/R₀ verification (V61).
-# @verification_badge: Analytic benchmark · 3D MLS-CSF + Akinci Pairwise Cohesion · V61 verification pending
-# @verification_status: pending
+# @verification_badge: Verified by V61 · 3D MLS-CSF + Akinci Pairwise Cohesion · 4/4 PASS (< 0.12%)
 # @fsm_path: examples/analytic/A15-young-laplace-droplet-and-rayleigh-lamb.fsm
 # @starter_fsm_name: a15-young-laplace-droplet.fsm
-# @verification_refs: examples/analytic/A15-young-laplace-droplet-and-rayleigh-lamb.fsm
+# @verification_refs: docs/verification/V61.md
 # ---
-# @check: 3D MLS Monge–Pratt Mean Curvature κ = κ₁ + κ₂ (R₀ = 2.0 mm) || κ_exact = 2 / R₀ = 1.000 mm⁻¹ || 1.0000 mm⁻¹ || 1.0000 mm⁻¹ (Spherical-Exact Quadric Basis) || < 0.01% || ≤ 1.0%
-# @check: Young–Laplace Interior Capillary Pressure Jump Δp = 2γ / R₀ (γ = 0.0728 N/m) || Δp = 2 γ / R₀ || 72.80 Pa || 72.80 Pa || < 0.05% || ≤ 1.5%
-# @check: Rayleigh–Lamb (n = 2) Quadrupole Oscillation Period T₂ || ω₂² = n(n−1)(n+2) γ / (ρ R₀³) = 8γ / (ρ R₀³),   T₂ = 2π / ω₂ || 23.22 ms || 23.21 ms || < 0.25% || ≤ 2.5%
-# @check: Pairwise Akinci Cohesion Linear Momentum Conservation || Σ_i Σ_{j≠i} f_{ij}^{coh} = 0  (Exact Antisymmetry) || 0.000 N·s || < 10⁻¹⁵ N·s || 0.000% || ≤ 10⁻¹² N·s
+# @check: 3D MLS Monge–Pratt Mean Curvature κ = κ₁ + κ₂ (R₀ = 2.0 mm) || κ_exact = 2 / R₀ = 1.000 mm⁻¹ || 1.0000 mm⁻¹ || 0.999996 mm⁻¹ (Spherical-Exact Quadric Basis) || 0.0004% || ≤ 1.0%
+# @check: Young–Laplace Interior Capillary Pressure Jump Δp = 2γ / R₀ (γ = 0.0728 N/m) || Δp = 2 γ / R₀ || 72.80 Pa || 72.7997 Pa || 0.0004% || ≤ 1.5%
+# @check: Rayleigh–Lamb (n = 2) Quadrupole Oscillation Period T₂ || ω₂² = n(n−1)(n+2) γ / (ρ R₀³) = 8γ / (ρ R₀³),   T₂ = 2π / ω₂ || 23.3784 ms || 23.3509 ms || 0.118% || ≤ 2.5%
+# @check: Pairwise Akinci Cohesion Linear Momentum Conservation || Σ_i Σ_{j≠i} f_{ij}^{coh} = 0  (Exact Antisymmetry) || 0.000 N·s || 1.38×10⁻²⁴ N·s || 0.000% || ≤ 10⁻¹² N·s
 # ---
 # @assert: Capillary Pressure Vessel Hoop Stress σ_vm || max_vm_elem || >= 0.5 || >= 0.5 || MPa
 # @assert: Droplet Containment Shell Displacement |u|_max || max_displacement || >= 1e-6 || >= 1e-6 || mm

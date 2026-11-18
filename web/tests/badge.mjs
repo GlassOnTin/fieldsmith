@@ -6,7 +6,7 @@
 // resolving on disk) is gated separately by web/tests/registry.mjs; this suite gates the
 // rendered surface so the UI cannot quietly re-green a pending sheet.
 //
-// Samples all five pending sheets (A15, A16, A18, A25, T18) and A1 (verified, V1.md & V2.md
+// Samples the four pending sheets (A16, A18, A25, T18) and A1/A15 (verified, V1/V2/V61.md
 // shipped) across both view modes (contents list + detailed cards) under both light and dark
 // colour schemes, reading chip colour from getComputedStyle against live --warn / --ok
 // probes. It then drives the sheet-detail analytic-reference num span and the markdown
@@ -18,8 +18,11 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const PENDING = ['A15', 'A16', 'A18', 'A25', 'T18'];
-const VERIFIED = ['A1'];
+const PENDING = ['A16', 'A18', 'A25', 'T18'];
+const VERIFIED = ['A1', 'A15'];
+// Green ✓ chips per verified sheet in cards view (one per shipped verification ref);
+// the contents list collapses extra refs into a single "✓ V1+1" chip.
+const VERIFIED_REFS = { A1: 2, A15: 1 };
 
 // Self-contained in-page reader (arg-last): collect the verification chips inside each
 // contents card, plus the resolved --warn / --ok probe colours (hex→rgb normalised).
@@ -169,7 +172,7 @@ export async function badgeTest(browser, url, { docsDir }) {
           const verified = c.chips.filter((x) => x.text.startsWith('✓'));
           check(`${tag}: ${id} shows NO pending chip`, pending.length === 0, JSON.stringify(pending));
           // List collapses extra refs into one "✓ V1+1" chip; cards map every ref.
-          const expected = view === 'cards' ? 2 : 1;
+          const expected = view === 'cards' ? VERIFIED_REFS[id] : 1;
           check(`${tag}: ${id} shows ${expected} green ✓ chip(s)`, verified.length === expected, JSON.stringify(verified));
           for (const v of verified) {
             check(`${tag}: ${id} ✓ chip is green (--ok)`, v.color === okRgb, `${v.color} (want ${okRgb})`);

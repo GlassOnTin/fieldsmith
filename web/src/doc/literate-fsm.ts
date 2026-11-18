@@ -633,7 +633,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   A12: ['docs/verification/V45.md', 'docs/verification/V46.md'],
   A13: ['docs/verification/V57.md'],
   A14: ['docs/verification/V59.md'],
-  A15: ['examples/analytic/A15-young-laplace-droplet-and-rayleigh-lamb.fsm'],
+  A15: ['docs/verification/V61.md'],
   A16: ['examples/analytic/A16-jurin-capillary-rise-and-tpms-gyroid-wick.fsm'],
   A17: ['docs/verification/V63.md'],
   A18: ['examples/analytic/A18-gerris-navier-stokes-poiseuille-couette-taylor-thacker.fsm'],
