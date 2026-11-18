@@ -641,7 +641,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   A20: ['docs/verification/V20.md', 'docs/verification/V63.md'],
   A21: ['docs/verification/V63.md', 'crates/fieldsmith-solve/src/contact.rs'],
   A22: ['docs/verification/V36.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/porous_hx.rs'],
-  A23: ['docs/verification/V4.md', 'docs/verification/V20.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/declarative_system.rs'],
+  A23: ['docs/verification/V4.md', 'docs/verification/V20.md', 'docs/verification/V63.md', 'docs/verification/V69.md', 'crates/fieldsmith-core/src/declarative_system.rs'],
   A24: ['docs/verification/V1.md', 'docs/verification/V20.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/calibrate.rs'],
 };
 
