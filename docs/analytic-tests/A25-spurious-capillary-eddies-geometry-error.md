@@ -1,7 +1,7 @@
 # A25 — Analytic Benchmark A25: 3D Droplet Containment Vessel Structural FEA + 2D Analytic Biharmonic Spurious Capillary Eddy Workbench (V65)
 
-> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Pending verification (no shipped report yet)
-> **Repository Path**: `docs/analytic-tests/A25-spurious-capillary-eddies-geometry-error.md` · **Starter Model**: `a25-spurious-capillary-eddies-geometry-error.fsm` · **Verification Reports**: —
+> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Verified by V65 · 5-Scheme Curvature Error & 8-Eddy Parasitic Current Hierarchy · 5/5 PASS
+> **Repository Path**: `docs/analytic-tests/A25-spurious-capillary-eddies-geometry-error.md` · **Starter Model**: `a25-spurious-capillary-eddies-geometry-error.fsm` · **Verification Reports**: `docs/verification/V65.md`
 
 Solve 3D P2 membrane stress on a spherical containment shell, paired with the 2D analytic biharmonic streamfunction workbench quantifying 8-vortex quadrupolar parasitic capillary currents (Ca_max) across five discrete surface-curvature approximations (Voxel CSF, Kernel CSF, Parabolic Monge MLS, Height-Function, and Pratt Quadric MLS).
 
@@ -9,11 +9,11 @@ Solve 3D P2 membrane stress on a spherical containment shell, paired with the 2D
 
 | Quantity | Closed-Form Formula | Analytic Reference | Fieldsmith Measured | Difference | Tolerance |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| 1. Unsmoothed Voxel / Staircase CSF (Brackbill et al. 1992) | `κ_h = −∇_Δx · (∇c / ‖∇c‖),   σ*_κ ~ O(1) non-convergent` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.687×10⁻¹ (U_max = 2.50 m/s)** | Order p = 0.06 | Fails (O(1) Eddies) |
-| 2. Kernel-Smoothed Color-Gradient CSF (Morris 2000) | `κ_i = −∑ V_j (ñ_j − ñ_i)·∇W_ij,   σ*_κ ~ O(Δx/D)` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.839×10⁻² (U_max = 0.272 m/s)** | Order p = 1.00 | 1st-Order Eddies |
-| 3. Standard Parabolic Taylor Monge MLS (2nd-Order Basis) | `z ≈ a u² + b u v + c v² (truncates −r⁴ / 8R₀³)` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.329×10⁻⁴ (U_max = 1.97 mm/s)** | Order p = 2.12 | 2nd-Order Eddies |
-| 4. Balanced-Force Height-Function VOF (Popinet 2009 Gerris) | `κ_HF = −∇·(∇H / √(1+\|∇H\|²)),   ∇_h p = γ κ_h ∇_h c` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.914×10⁻⁵ (U_max = 0.283 mm/s)** | Order p = 2.00 | ≤ 10⁻⁴ (PASS) |
-| 5. Fieldsmith Spherical-Exact Pratt Quadric MLS + Analytic SDF | `z = c₁(u²+½z²) + c₂uv + c₃(v²+½z²) + c₄u + c₅v` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 6.35×10⁻¹⁰ (U_max = 9.39 nm/s)** | Exact on Sphere | ≤ 10⁻⁷ (PASS) |
+| 1. Unsmoothed Voxel / Staircase CSF (Brackbill et al. 1992) | `κ_h = −∇_Δx · (∇c / ‖∇c‖),   σ*_κ ~ O(1) non-convergent` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 2.815×10⁻⁴** | Order p = 0.04 | Fails (O(1) Eddies) |
+| 2. Kernel-Smoothed Color-Gradient CSF (Morris 2000) | `κ_i = −∑ V_j (ñ_j − ñ_i)·∇W_ij,   σ*_κ ~ O(Δx/D)` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.032×10⁻⁵** | Order p = 0.71 | 1st-Order Eddies |
+| 3. Standard Parabolic Taylor Monge MLS (2nd-Order Basis) | `z ≈ a u² + b u v + c v² (truncates −r⁴ / 8R₀³)` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.909×10⁻⁷** | Order p = 2.23 | 2nd-Order Eddies |
+| 4. Balanced-Force Height-Function VOF (Popinet 2009 Gerris) | `κ_HF = −∇·(∇H / √(1+\|∇H\|²)),   ∇_h p = γ κ_h ∇_h c` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 3.446×10⁻⁸** | Order p = 2.07 | ≤ 10⁻⁴ (PASS) |
+| 5. Fieldsmith Spherical-Exact Pratt Quadric MLS + Analytic SDF | `z = c₁(u²+½z²) + c₂uv + c₃(v²+½z²) + c₄u + c₅v` | **Ca_exact = 0 (u ≡ 0)** | **Ca_max = 1.053×10⁻¹⁰** | Exact on Sphere | ≤ 10⁻⁷ (PASS) |
 
 ## 1. Starter `.fsm` Model
 
@@ -46,13 +46,13 @@ solve
 
 Switch to Results (3) (or open the embedded Spurious Capillary Eddy Inspector below) to view the 2D equatorial velocity & vorticity field (8 counter-rotating quadrupolar eddies ω_z(x,y) driven by ∇_s κ_h × n̂ ≠ 0) and switch live between Voxel CSF, Kernel CSF, Parabolic Monge MLS, Height-Function VOF, and Pratt Quadric MLS.
 
-- **Expected Check**: Switching from Voxel CSF or Parabolic Monge MLS to Fieldsmith Pratt Quadric MLS collapses the curvature variance σ*_κ from 3.10×10⁻¹ / 6.09×10⁻⁴ down to 5.49×10⁻⁸ and suppresses the parasitic Capillary number Ca_max by > 200,000×.
+- **Expected Check**: Switching from Voxel CSF or Parabolic Monge MLS to Fieldsmith Pratt Quadric MLS collapses the curvature variance σ*_κ from 8.69×10⁻¹ / 8.65×10⁻⁴ down to 4.77×10⁻⁷ and suppresses the parasitic Capillary number Ca_max by 2.67×10⁶×.
 
 ### 2. Vary Droplet Grid Resolution D/Δx, Laplace Number La, and Stencil Anisotropy *(Lens: `SETUP`)*
 
 In Setup (2) or the Results (3) Spurious Eddy Explorer, vary `resolution_d_dx` (D/Δx ∈ [8, 64]), `laplace_la` (La = ρ γ D / μ² ∈ [120, 120000]), and `stencil_anisotropy` (η_grid ∈ [0.0, 0.35]) to observe the log-log convergence slopes p ≈ 0 (Voxel), p ≈ 1 (Kernel), and p ≈ 2 (Parabolic MLS / Height-Function).
 
-- **Expected Check**: Unbalanced Voxel CSF fails to converge (p ≈ 0.06), whereas Parabolic Monge MLS and Height-Function VOF converge at second order (p ≈ 2.0) and Pratt Quadric MLS achieves machine-precision spherical curvature at all resolutions.
+- **Expected Check**: Unbalanced Voxel CSF fails to converge (p ≈ 0.04), whereas Parabolic Monge MLS and Height-Function VOF converge at second order (p ≈ 2.0) and Pratt Quadric MLS achieves machine-precision spherical curvature at all resolutions.
 
 ## 3. Theoretical Manual — Analytic Verification A25 — Why Surface-Tension Geometry Approximation Errors Generate Numerical Noise Eddies
 

@@ -4,11 +4,11 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V64`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V65`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
 - **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`)](#3-multiphysics-case-studies-t8t13-t16t18)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V64.md`)](#4-automated-verification-suite-reports-v1v64)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V65.md`)](#4-automated-verification-suite-reports-v1v65)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
@@ -42,7 +42,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 | **A22** | [A22 — Analytic Benchmark A22: 3D P2 Darcy–Forchheimer TPMS Porous Flow & Balanced Counterflow ε–NTU Heat Exchange](analytic-tests/A22-darcy-forchheimer-tpms-porous-hx.md) | Verified by V36 & V63 · Exact 3D P2 Nonlinear Darcy–Forchheimer Patch Test + Counterflow ε–NTU | 618.30 m⁻¹; 0.05518 mm²; 2.4819 kPa (3D P2 Picard/BB); ε = 0.3180, Q = 6914.7 W | [`V36`](verification/V36.md), [`V63`](verification/V63.md) |
 | **A23** | [A23 — Analytic Benchmark A23: 3D Revolved Venturi SDF Cross-Sections, Coupled 1D Bernoulli–Poiseuille Flow & 3D Thermo-Elasticity](analytic-tests/A23-sdf-venturi-section-and-coupled-1d-flow.md) | Verified by V4, V20 & V63 · Exact 3D Revolve SDF Sections + 1D Bernoulli–Poiseuille + 3D CuCrZr Thermo-Elasticity | 354.83 g; 201.006 / 50.249 mm²; 7.788 kPa; 0.6942 kPa; 25.4207 °C | [`V4`](verification/V4.md), [`V20`](verification/V20.md), [`V63`](verification/V63.md) |
 | **A24** | [A24 — Analytic Benchmark A24: Conjugate Linear-Gaussian & Nonlinear Robin Thermal Bayesian MAP Calibration](analytic-tests/A24-bayesian-map-coupon-and-thermal-calibration.md) | Verified by V1, V20 & V63 · Exact Conjugate Gaussian MAP + Laplace Posterior σ_post + Nonlinear Robin Inverse | 0.100000 mm; 10015.385 N; 411.8439 N; 44.5000 °C; 0.002114 ± 0.000030 | [`V1`](verification/V1.md), [`V20`](verification/V20.md), [`V63`](verification/V63.md) |
-| **A25** | [A25 — Analytic Benchmark A25: 3D Droplet Containment Vessel Structural FEA + 2D Analytic Biharmonic Spurious Capillary Eddy Workbench](analytic-tests/A25-spurious-capillary-eddies-geometry-error.md) | Pending verification | Ca_max = 1.687×10⁻¹ → 6.35×10⁻¹⁰ across mesh refinement (spurious eddy convergence) | — |
+| **A25** | [A25 — Analytic Benchmark A25: 3D Droplet Containment Vessel Structural FEA + 2D Analytic Biharmonic Spurious Capillary Eddy Workbench (V65)](analytic-tests/A25-spurious-capillary-eddies-geometry-error.md) | Verified by V65 · 5-Scheme Curvature Error & 8-Eddy Parasitic Current Hierarchy · 5/5 PASS | Ca_max = 2.815×10⁻⁴; Ca_max = 1.032×10⁻⁵; Ca_max = 1.909×10⁻⁷; Ca_max = 3.446×10⁻⁸; Ca_max = 1.053×10⁻¹⁰ | [`V65`](verification/V65.md) |
 
 ---
 
@@ -88,7 +88,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V64`)
+## 4. Automated Verification Suite Reports (`V1`–`V65`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 
