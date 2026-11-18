@@ -19,11 +19,6 @@ separately by `web/tests/registry.mjs`.
 | Check | Result | Measured |
 | :-- | :-- | :-- |
 | e2e completed | pass |  |
-| light/contents: A18 card present | pass |  |
-| light/contents: A18 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(183, 121, 31)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
-| light/contents: A18 shows NO green ✓ chip | pass | [] |
-| light/contents: A18 pending chip is amber (--warn) | pass | rgb(183, 121, 31) (want rgb(183, 121, 31)) |
-| light/contents: A18 pending chip title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
 | light/contents: A25 card present | pass |  |
 | light/contents: A25 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(183, 121, 31)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
 | light/contents: A25 shows NO green ✓ chip | pass | [] |
@@ -49,11 +44,16 @@ separately by `web/tests/registry.mjs`.
 | light/contents: A16 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V62","color":"rgb(39, 103, 73)","title":"Verified: docs/verification/V62.md"}] |
 | light/contents: A16 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
 | light/contents: A16 ✓ chip title claims verification | pass | Verified: docs/verification/V62.md |
-| light/cards: A18 card present | pass |  |
-| light/cards: A18 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(183, 121, 31)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
-| light/cards: A18 shows NO green ✓ chip | pass | [] |
-| light/cards: A18 pending chip is amber (--warn) | pass | rgb(183, 121, 31) (want rgb(183, 121, 31)) |
-| light/cards: A18 pending chip title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| light/contents: A17 card present | pass |  |
+| light/contents: A17 shows NO pending chip | pass | [] |
+| light/contents: A17 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(39, 103, 73)","title":"Verified: docs/verification/V64.md"}] |
+| light/contents: A17 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
+| light/contents: A17 ✓ chip title claims verification | pass | Verified: docs/verification/V64.md |
+| light/contents: A18 card present | pass |  |
+| light/contents: A18 shows NO pending chip | pass | [] |
+| light/contents: A18 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(39, 103, 73)","title":"Verified: docs/verification/V64.md"}] |
+| light/contents: A18 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
+| light/contents: A18 ✓ chip title claims verification | pass | Verified: docs/verification/V64.md |
 | light/cards: A25 card present | pass |  |
 | light/cards: A25 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(183, 121, 31)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
 | light/cards: A25 shows NO green ✓ chip | pass | [] |
@@ -81,10 +81,16 @@ separately by `web/tests/registry.mjs`.
 | light/cards: A16 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V62","color":"rgb(39, 103, 73)","title":"Automated Verification Report: docs/verification/V62.md"}] |
 | light/cards: A16 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
 | light/cards: A16 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V62.md |
-| light/numspan: A18 analytic num span present | pass |  |
-| light/numspan: A18 num span reads pending | pass | verification pending |
-| light/numspan: A18 num span is amber (--warn) | pass | rgb(183, 121, 31) (want rgb(183, 121, 31)) |
-| light/numspan: A18 num span title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| light/cards: A17 card present | pass |  |
+| light/cards: A17 shows NO pending chip | pass | [] |
+| light/cards: A17 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(39, 103, 73)","title":"Automated Verification Report: docs/verification/V64.md"}] |
+| light/cards: A17 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
+| light/cards: A17 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V64.md |
+| light/cards: A18 card present | pass |  |
+| light/cards: A18 shows NO pending chip | pass | [] |
+| light/cards: A18 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(39, 103, 73)","title":"Automated Verification Report: docs/verification/V64.md"}] |
+| light/cards: A18 ✓ chip is green (--ok) | pass | rgb(39, 103, 73) (want rgb(39, 103, 73)) |
+| light/cards: A18 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V64.md |
 | light/numspan: A25 analytic num span present | pass |  |
 | light/numspan: A25 num span reads pending | pass | verification pending |
 | light/numspan: A25 num span is amber (--warn) | pass | rgb(183, 121, 31) (want rgb(183, 121, 31)) |
@@ -105,12 +111,14 @@ separately by `web/tests/registry.mjs`.
 | light/numspan: A16 num span is NOT pending | pass | V62 |
 | light/numspan: A16 num span shows refs | pass | V62 |
 | light/numspan: A16 num span is neutral (--text-2) | pass | rgb(93, 93, 88) (want rgb(93, 93, 88)) |
-| light/markdown: A18 markdown column present | pass |  |
-| light/markdown: A18 artifacts line listed | pass |  |
-| light/markdown: A18 shows a pending status pill | pass |  |
-| light/markdown: A18 status pill reads pending | pass | verification pending |
-| light/markdown: A18 status pill is amber (--warn) | pass | rgb(183, 121, 31) (want rgb(183, 121, 31)) |
-| light/markdown: A18 status pill title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| light/numspan: A17 analytic num span present | pass |  |
+| light/numspan: A17 num span is NOT pending | pass | V64 |
+| light/numspan: A17 num span shows refs | pass | V64 |
+| light/numspan: A17 num span is neutral (--text-2) | pass | rgb(93, 93, 88) (want rgb(93, 93, 88)) |
+| light/numspan: A18 analytic num span present | pass |  |
+| light/numspan: A18 num span is NOT pending | pass | V64 |
+| light/numspan: A18 num span shows refs | pass | V64 |
+| light/numspan: A18 num span is neutral (--text-2) | pass | rgb(93, 93, 88) (want rgb(93, 93, 88)) |
 | light/markdown: A25 markdown column present | pass |  |
 | light/markdown: A25 artifacts line listed | pass |  |
 | light/markdown: A25 shows a pending status pill | pass |  |
@@ -132,11 +140,12 @@ separately by `web/tests/registry.mjs`.
 | light/markdown: A16 markdown column present | pass |  |
 | light/markdown: A16 artifacts line listed | pass |  |
 | light/markdown: A16 shows NO pending status pill | pass |  |
-| dark/contents: A18 card present | pass |  |
-| dark/contents: A18 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(217, 164, 65)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
-| dark/contents: A18 shows NO green ✓ chip | pass | [] |
-| dark/contents: A18 pending chip is amber (--warn) | pass | rgb(217, 164, 65) (want rgb(217, 164, 65)) |
-| dark/contents: A18 pending chip title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| light/markdown: A17 markdown column present | pass |  |
+| light/markdown: A17 artifacts line listed | pass |  |
+| light/markdown: A17 shows NO pending status pill | pass |  |
+| light/markdown: A18 markdown column present | pass |  |
+| light/markdown: A18 artifacts line listed | pass |  |
+| light/markdown: A18 shows NO pending status pill | pass |  |
 | dark/contents: A25 card present | pass |  |
 | dark/contents: A25 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(217, 164, 65)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
 | dark/contents: A25 shows NO green ✓ chip | pass | [] |
@@ -162,11 +171,16 @@ separately by `web/tests/registry.mjs`.
 | dark/contents: A16 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V62","color":"rgb(92, 185, 138)","title":"Verified: docs/verification/V62.md"}] |
 | dark/contents: A16 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
 | dark/contents: A16 ✓ chip title claims verification | pass | Verified: docs/verification/V62.md |
-| dark/cards: A18 card present | pass |  |
-| dark/cards: A18 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(217, 164, 65)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
-| dark/cards: A18 shows NO green ✓ chip | pass | [] |
-| dark/cards: A18 pending chip is amber (--warn) | pass | rgb(217, 164, 65) (want rgb(217, 164, 65)) |
-| dark/cards: A18 pending chip title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| dark/contents: A17 card present | pass |  |
+| dark/contents: A17 shows NO pending chip | pass | [] |
+| dark/contents: A17 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(92, 185, 138)","title":"Verified: docs/verification/V64.md"}] |
+| dark/contents: A17 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
+| dark/contents: A17 ✓ chip title claims verification | pass | Verified: docs/verification/V64.md |
+| dark/contents: A18 card present | pass |  |
+| dark/contents: A18 shows NO pending chip | pass | [] |
+| dark/contents: A18 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(92, 185, 138)","title":"Verified: docs/verification/V64.md"}] |
+| dark/contents: A18 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
+| dark/contents: A18 ✓ chip title claims verification | pass | Verified: docs/verification/V64.md |
 | dark/cards: A25 card present | pass |  |
 | dark/cards: A25 shows a pending chip | pass | [{"text":"verification pending","color":"rgb(217, 164, 65)","title":"Verification pending — no report shipped yet; benchmark source linked"}] |
 | dark/cards: A25 shows NO green ✓ chip | pass | [] |
@@ -194,10 +208,16 @@ separately by `web/tests/registry.mjs`.
 | dark/cards: A16 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V62","color":"rgb(92, 185, 138)","title":"Automated Verification Report: docs/verification/V62.md"}] |
 | dark/cards: A16 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
 | dark/cards: A16 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V62.md |
-| dark/numspan: A18 analytic num span present | pass |  |
-| dark/numspan: A18 num span reads pending | pass | verification pending |
-| dark/numspan: A18 num span is amber (--warn) | pass | rgb(217, 164, 65) (want rgb(217, 164, 65)) |
-| dark/numspan: A18 num span title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| dark/cards: A17 card present | pass |  |
+| dark/cards: A17 shows NO pending chip | pass | [] |
+| dark/cards: A17 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(92, 185, 138)","title":"Automated Verification Report: docs/verification/V64.md"}] |
+| dark/cards: A17 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
+| dark/cards: A17 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V64.md |
+| dark/cards: A18 card present | pass |  |
+| dark/cards: A18 shows NO pending chip | pass | [] |
+| dark/cards: A18 shows 1 green ✓ chip(s) | pass | [{"text":"✓ V64","color":"rgb(92, 185, 138)","title":"Automated Verification Report: docs/verification/V64.md"}] |
+| dark/cards: A18 ✓ chip is green (--ok) | pass | rgb(92, 185, 138) (want rgb(92, 185, 138)) |
+| dark/cards: A18 ✓ chip title claims verification | pass | Automated Verification Report: docs/verification/V64.md |
 | dark/numspan: A25 analytic num span present | pass |  |
 | dark/numspan: A25 num span reads pending | pass | verification pending |
 | dark/numspan: A25 num span is amber (--warn) | pass | rgb(217, 164, 65) (want rgb(217, 164, 65)) |
@@ -218,12 +238,14 @@ separately by `web/tests/registry.mjs`.
 | dark/numspan: A16 num span is NOT pending | pass | V62 |
 | dark/numspan: A16 num span shows refs | pass | V62 |
 | dark/numspan: A16 num span is neutral (--text-2) | pass | rgb(165, 166, 162) (want rgb(165, 166, 162)) |
-| dark/markdown: A18 markdown column present | pass |  |
-| dark/markdown: A18 artifacts line listed | pass |  |
-| dark/markdown: A18 shows a pending status pill | pass |  |
-| dark/markdown: A18 status pill reads pending | pass | verification pending |
-| dark/markdown: A18 status pill is amber (--warn) | pass | rgb(217, 164, 65) (want rgb(217, 164, 65)) |
-| dark/markdown: A18 status pill title flags pending | pass | Verification pending — no report shipped yet; benchmark source linked |
+| dark/numspan: A17 analytic num span present | pass |  |
+| dark/numspan: A17 num span is NOT pending | pass | V64 |
+| dark/numspan: A17 num span shows refs | pass | V64 |
+| dark/numspan: A17 num span is neutral (--text-2) | pass | rgb(165, 166, 162) (want rgb(165, 166, 162)) |
+| dark/numspan: A18 analytic num span present | pass |  |
+| dark/numspan: A18 num span is NOT pending | pass | V64 |
+| dark/numspan: A18 num span shows refs | pass | V64 |
+| dark/numspan: A18 num span is neutral (--text-2) | pass | rgb(165, 166, 162) (want rgb(165, 166, 162)) |
 | dark/markdown: A25 markdown column present | pass |  |
 | dark/markdown: A25 artifacts line listed | pass |  |
 | dark/markdown: A25 shows a pending status pill | pass |  |
@@ -245,6 +267,12 @@ separately by `web/tests/registry.mjs`.
 | dark/markdown: A16 markdown column present | pass |  |
 | dark/markdown: A16 artifacts line listed | pass |  |
 | dark/markdown: A16 shows NO pending status pill | pass |  |
+| dark/markdown: A17 markdown column present | pass |  |
+| dark/markdown: A17 artifacts line listed | pass |  |
+| dark/markdown: A17 shows NO pending status pill | pass |  |
+| dark/markdown: A18 markdown column present | pass |  |
+| dark/markdown: A18 artifacts line listed | pass |  |
+| dark/markdown: A18 shows NO pending status pill | pass |  |
 | no console errors | pass | 0 |
 
 ## Limits

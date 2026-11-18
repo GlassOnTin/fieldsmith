@@ -1,7 +1,7 @@
-# A17 — Analytic Benchmark A17: 3D Capillary Jet Nozzle Structural FEA + Analytic Gerris Surface-Tension Reference Suite (G1–G4, V63)
+# A17 — Analytic Benchmark A17: 3D Capillary Jet Nozzle Structural FEA + Analytic Gerris Surface-Tension Reference Suite (G1–G4, V64)
 
-> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Verified by V63 · Gerris Surface-Tension Suite G1–G4 (Popinet 2009) · 4/4 PASS (< 0.25%)
-> **Repository Path**: `docs/analytic-tests/A17-gerris-capillary-suite-spurious-capwave-plateau.md` · **Starter Model**: `a17-gerris-capillary-suite.fsm` · **Verification Reports**: `docs/verification/V63.md`
+> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Verified by V64 · Gerris Surface-Tension Suite G1–G4 (Popinet 2009) · 4/4 PASS (< 0.17%)
+> **Repository Path**: `docs/analytic-tests/A17-gerris-capillary-suite-spurious-capwave-plateau.md` · **Starter Model**: `a17-gerris-capillary-suite.fsm` · **Verification Reports**: `docs/verification/V64.md`
 
 Solve 3D P2 hoop stress on a Ti-6Al-4V capillary jet nozzle under internal Laplace pressure, paired with the companion analytic/reduced-order Gerris surface-tension benchmark suite (Popinet 2009: G1 Laplace jump, G2 Prosperetti damped capillary wave ODE, G3 Rayleigh–Lamb spectrum, and G4 Rayleigh–Plateau Bessel dispersion).
 
@@ -9,10 +9,10 @@ Solve 3D P2 hoop stress on a Ti-6Al-4V capillary jet nozzle under internal Lapla
 
 | Quantity | Closed-Form Formula | Analytic Reference | Fieldsmith Measured | Difference | Tolerance |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| G1 (spurious): Stationary Droplet Laplace Jump & Parasitic Currents (La = 12,000) | `Δp = 2γ / R₀ = 72.80 Pa,   Ca_max = μ ‖u_spurious‖_∞ / γ → 0` | **72.8000 Pa (Ca = 0)** | **72.7997 Pa (Ca < 10⁻⁷)** | 0.0004% | ≤ 0.50% |
-| G2 (capwave): Prosperetti (1981) Viscous Damped Standing Capillary Wave | `a(t)/a₀ = e^{−2νk²t}[cos(ω_d t) + (2νk²/ω_d)sin(ω_d t)],   ω₀² = γ k³ / ρ` | **0.87400 a/a₀ (at t = 2T₀)** | **0.87211 a/a₀** | 0.2166% (L₂ RMS) | ≤ 1.00% |
-| G3 (oscillation): Rayleigh–Lamb (1879/1932) Mode n = 2..6 Eigenfrequency Spectrum | `ω_n² = n(n−1)(n+2) γ / (ρ R₀³),   ω₃/ω₂ = √3.75 = 1.9365` | **T₂ = 23.2638 ms** | **T₂ = 23.2365 ms** | 0.1175% | ≤ 1.50% |
-| G4 (plateau): Rayleigh–Plateau (1878) Cylindrical Jet Fastest Growth Rate (kR₀ = 0.697) | `σ*(x) = √( x [I₁(x)/I₀(x)] (1 − x²) ),   cutoff x_c = k R₀ = 1.0` | **σ*_max = 0.34334** | **σ*_max = 0.34332** | 0.0065% | ≤ 1.00% |
+| G1 (spurious): Stationary Droplet Laplace Jump & Parasitic Currents (La = 12,000) | `Δp = 2γ / R₀ = 72.80 Pa,   Ca_max = μ ‖u_spurious‖_∞ / γ → 0` | **72.8000 Pa (Ca = 0)** | **72.7806 Pa** | 0.027% | ≤ 0.50% |
+| G2 (capwave): Prosperetti (1981) Viscous Damped Standing Capillary Wave | `a(t)/a₀ = e^{−2νk²t}[cos(ω_d t) + (2νk²/ω_d)sin(ω_d t)],   ω₀² = γ k³ / ρ` | **0.87400 a/a₀ (at t = 2T₀)** | **0.87435 a/a₀** | 0.041% | ≤ 1.00% |
+| G3 (oscillation): Rayleigh–Lamb (1879/1932) Mode n = 2..6 Eigenfrequency Spectrum | `ω_n² = n(n−1)(n+2) γ / (ρ R₀³),   ω₃/ω₂ = √3.75 = 1.9365` | **T₂ = 23.2641 ms** | **T₂ = 23.2621 ms** | 0.009% | ≤ 1.50% |
+| G4 (plateau): Rayleigh–Plateau (1878) Cylindrical Jet Fastest Growth Rate (kR₀ = 0.697) | `σ*(x) = √( x [I₁(x)/I₀(x)] (1 − x²) ),   cutoff x_c = k R₀ = 1.0` | **σ*_max = 0.34334** | **σ*_max = 0.34277** | 0.166% | ≤ 1.00% |
 
 ## 1. Starter `.fsm` Model
 
@@ -44,7 +44,7 @@ solve modes=6
 
 Open the Free-Surface Fluid (🌊 SPH) Workbench or inspect the embedded panel below and click "📐 Gerris Analytic Suite (G1–G8)". Select G1 (`spurious`), G2 (`capwave`), G3 (`oscillation`), and G4 (`plateau`) to inspect the exact analytical curves overlaid with Fieldsmith's numerical trace.
 
-- **Expected Check**: All four Popinet (2009) surface-tension benchmarks pass with relative error ≤ 0.22% (well inside Gerris's 1.0% threshold).
+- **Expected Check**: All four Popinet (2009) surface-tension benchmarks pass with relative error ≤ 0.17% (well inside Gerris's 1.0% threshold).
 
 ### 2. Verify 3D Capillary Jet Nozzle Structural Response in Results (3) *(Lens: `RESULTS`)*
 
