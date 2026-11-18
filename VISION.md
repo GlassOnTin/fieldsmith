@@ -208,7 +208,7 @@ Across versions `v0.1` through `v0.14` ([`README.md`](README.md), [`docs/README.
   verification tables in `3. Results` and `fieldsmith solve --report`.
 - **Executable `@assert` contracts, 1D→3D surface projection, 3D adjoint lattice sensitivities & Touchstone VNA bench overlay (`v0.15`)**:
   - **Pillar I (Shipped)**: `# @assert:` directives (`<label> || <metric> || <target_or_op> || <tolerance> || <unit>`) across `A1`–`A14` (`38` assertions), `T16` (`4` assertions), and `T17` (`3` assertions), evaluated live in `fieldsmith solve --verify` (exit code `0`/`3`), `cargo test -p fieldsmith-cli verify_all_analytic_fsm_assert_contracts`, and `3. Results` (`[data-testid="results-live-asserts"]`).
-  - **Pillar II (Shipped for `T17` / `regen_nozzle_h2_v1`)**: `CoupledEngineeringSystem::build_3d_fsm_from_state` projects the solved 1D supercritical-H₂ / CuCrZr / YSZ axial profiles (`q_hot`, `h_cool`, `T_∞,cool`) and `let` geometry parameters (`throat_ch_mm`, `liner_wall_mm`, `tbc_um`, `coolant_mdot_kg_s`) directly onto the 3D axisymmetric De Laval TPMS Gyroid `.fsm` twin via `solve_coupled_system` and `optimise_coupled_system` (`sync_to_document: true`).
+  - **Pillar II (Shipped for `T9`/`T17`/`T8`/`A23`, `V67`–`V70`)**: `CoupledEngineeringSystem::build_3d_fsm_from_state` projects the solved 1D/2D profiles onto the 3D `.fsm` twin as continuous spatial BC fields — T9 axial liner-wall `temp_fn="lerp(z,…)"` (V67), T17 per-region Bartz `q_fn` + coolant `h_fn`/`tinf_fn` (V68), T8 upstream lateral `temp_fn="lerp(y,…)"` normalized real-scale→miniature (V70) — via `solve_coupled_system` and `optimise_coupled_system` (`sync_cad: true`). A23 wires its `let r_throat` into the bore via a constraint sketch + `sketchfeature revolve_cut` with a real two-way geometric adjoint `d(dp_throat)/d(r_throat) < 0` (V69). The 3D→1D `section` feedback (A23/T27) is shipped and locked (V63 §18).
   - **Pillar III (Shipped for 3D P2 Lattice Grading)**: exact element-wise self-adjoint compliance sensitivity `∂C/∂ρ_e = -u_eᵀ (∂K_e/∂ρ_e) u_e = -(2 U_e)(∂E_e/∂ρ_e)/E_e` (`dc_drho_elem` and `lattice_adjoint_sensitivity_sum` across isotropic and cubic-anisotropic TPMS homogenisation laws) surfaced in `Graded`, `GradedSummary`, WASM, and `3. Results`.
   - **Pillar IV (Shipped for `T16` / `A14` Touchstone VNA)**: `format_touchstone_s2p` (`# GHz S DB R 50`) and `parse_touchstone_vna` (`.s1p`/`.s2p` `HZ`/`KHZ`/`MHZ`/`GHZ`, `DB`/`MA`/`RI`) with live Smith Chart bench overlay in `AntennaWorkbench.tsx`.
 
@@ -246,19 +246,24 @@ focuses on five compounding pillars:
 
 #### Pillar II — Multi-Fidelity Closure: 1D/2D Adjoint System Models ↔ 3D Continuum Fields
 
-1. **1D/2D coupled channel profiles projected onto 3D `.fsm` surfaces**:
-   In `T17` (`regen_nozzle_h2_v1`), `T8` (`pilkington_float_bath_cvd_coater_v1`), and `T9` (swirl
-   combustor), the 1D/2D monolithic Newton + adjoint workbench solves axial profiles for coolant
-   bulk temperature `T_cool(z)`, convective film coefficient `h_cool(z)`, hot-gas heat flux
-   `q_hot(z)`, and static pressure `p(z)` in `< 10 ms`. Projecting those solved profiles directly
-   onto 3D `.fsm` surface regions (`heatflux`, `convection`, `pressure` as functions of axial
-   coordinate `z`) eliminates manual piecewise band transcription and couples the 1D fluid/chemical
-   march directly to the 3D P2 thermo-elastic stress solve.
-2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals**:
-   Extract cross-sectional flow area `A(z)`, wetted perimeter `P_w(z)`, hydraulic diameter
-   `D_h(z) = 4 A(z) / P_w(z)`, and local TPMS relative density `ρ(z)` directly from the 3D SDF
+1. **1D/2D coupled channel profiles projected onto 3D `.fsm` surfaces** (Shipped for `T9`/`T17`/`T8` — `V67`/`V68`/`V70`):
+   The 1D/2D monolithic Newton + adjoint workbench solves axial profiles for coolant bulk
+   temperature `T_cool(z)`, convective film coefficient `h_cool(z)`, hot-gas heat flux `q_hot(z)`,
+   and static pressure `p(z)`, and `build_3d_fsm_from_state` projects them onto the 3D `.fsm`
+   surface regions as continuous `lerp(z,…)`/`lerp(y,…)` `heatflux`/`convection`/`temperature`
+   fields, eliminating manual piecewise band transcription and coupling the 1D fluid/chemical
+   march to the 3D P2 thermo-elastic stress solve. *Remaining:* a CLI solve-time projection bridge
+   so `fieldsmith solve <coupled.fsm>` projects the pack state (today MCP/WASM/workbench-reachable),
+   seeding design levers from the doc's `let`s to preserve the static design point.
+2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`, `V63` §18 + `V69`):
+   Cross-sectional flow area `A(z)`, wetted perimeter `P_w(z)`, hydraulic diameter
+   `D_h(z) = 4 A(z) / P_w(z)`, and local TPMS relative density `ρ(z)` are extracted from the 3D SDF
    graph so editing a revolve profile or Gyroid grading in `1. Shape` / `4. Fill` immediately
-   updates the 1D channel pressure-drop and Nusselt correlations.
+   updates the 1D channel pressure-drop and Nusselt correlations, with two-way adjoint
+   sensitivities; A23's `let r_throat` geometry lever is wired via a constraint sketch +
+   `sketchfeature revolve_cut`. *Remaining:* radial-axis (`r`) sections, exact AD through marching
+   squares (today locked-grid central FD), unifying `analyze_sdf_channel` with the `section`/fill
+   path, and a converged 3D-FEA-state↔1D fixed-point iteration.
 
 #### Pillar III — End-to-End 3D Adjoint Shape & Lattice-Grading Sensitivities (`dJ/d(let)`, `dJ/dρ_e`)
 
