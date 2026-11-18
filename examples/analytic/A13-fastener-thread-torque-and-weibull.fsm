@@ -6,14 +6,14 @@ fieldsmith 1
 # @level: Analytic Verification
 # @title: Analytic Benchmark A13: 3D Boss Preload FEA + 1D Kellermann–Klein Thread Torque & Weibull Regression Workbench (V57)
 # @subtitle: Solve 3D P2 bearing and clamping stress in a Ti-6Al-4V / PA12 counterbored boss (`preload=1250 N`), paired with the 1D Kellermann–Klein / VDI 2230 thread-plus-collar torque formula T(F) and 2-parameter Weibull OLS regression (V57).
-# @verification_badge: Verified by V57 · NASA/ECSS/VDI 2230 Fastener Standards · PASS (< 0.1%)
+# @verification_badge: Verified by V57 · Fastener Torque Envelope, Weibull Regression & 4 Open Standards · PASS
 # @doc_path: docs/analytic-tests/A13-fastener-thread-torque-and-weibull.md
 # @fsm_path: examples/analytic/A13-fastener-thread-torque-and-weibull.fsm
 # @starter_fsm_name: a13-fastener-torque-weibull.fsm
 # @verification_refs: docs/verification/V57.md
 # ---
 # @check: Kellermann–Klein / VDI 2230 Thread + Collar Torque Decomposition T(F) || T = F [½ d₂ tan(ψ + ρ') + μ_b r_b],   tan ρ' = μ_t / cos(α/2),   tan ψ = P / (π d₂) || Exact Algebraic Identity (T_thread + T_collar = T_total) || Exact Match across all 7 Fixing Kinds || 0.000% || ≤ 10⁻⁹
-# @check: Open-Standard Qualification Benchmarks (NASA-STD-5020B M6 / ECSS M4 / Bossard M3) || F_proof = A_t (0.75 σ_y) = 14,472 N (A286 M6×1.0);   T_max > T_min Safe Window || 4 / 4 Open Standards PASS (NASA, ECSS, VDI 2230, Bossard) || 4 / 4 PASS (T_rec within [T_min, T_max]) || 0.000% || Exact
+# @check: Open-Standard Qualification Benchmarks (FED-STD-H28 / NASA-STD-5020B / NIST/SEMATECH / NASA-HDBK-7005) || FED-STD-H28 A_s = 8.78 mm²; NASA-STD-5020B Motosh integral; NIST Weibull σ₀ recovery; NASA-HDBK-7005 Sopwith Y₁ ∈ (1.8, 3.2) || 4 / 4 Open Standards PASS || 4 / 4 PASS (A_s 0.0013%, Motosh 2.07%, Weibull 5×10⁻¹⁴%, Y₁ in band) || ≤ 2.5% || 4/4 PASS
 # @check: 2-Parameter Weibull Failure Distribution Linear Regression (β, η, B10, B01) || ln(−ln(1 − F(T))) = β ln T − β ln η,   T_B10 = η (−ln 0.90)^{1/β} || R² > 0.98,  T_B01 < T_B10 < η || R² = 0.996,  Exact Quantile Ordering || < 0.1% || R² ≥ 0.98
 # ---
 # @assert: Applied Washer-Seat Preload Resultant |F_preload| || resultant_mag || 1250.0 || 0.5% || N
@@ -24,7 +24,7 @@ fieldsmith 1
 # @expected:
 #   The counterbore seat receives the downward clamping preload while the base is fixed.
 # @step: 2. Open the Fixing Torque & Weibull Workbench or Inspect 3D Boss Stress in Results (3) || results
-#   Switch to Results (3) to inspect the 3D bearing and thread-root stress in the PA12 boss, or open the Fixings & Weibull Workbench in T14 to compare the NASA-STD-5020B, ECSS-E-ST-32-08C, VDI 2230, and Bossard self-tapping torque envelopes.
+#   Switch to Results (3) to inspect the 3D bearing and thread-root stress in the PA12 boss, or open the Fixings & Weibull Workbench in T14 to compare the FED-STD-H28 stress area, NASA-STD-5020B Motosh torque, NIST/SEMATECH Weibull regression, and NASA-HDBK-7005 CARES/Life open-standard benchmarks.
 # @expected:
 #   3D FEA confirms finite bearing compression under the washer seat and safe boss hoop stress.
 # ---
