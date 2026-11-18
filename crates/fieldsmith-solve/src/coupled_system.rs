@@ -1400,7 +1400,12 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
     let w_chan_m = 0.0022;
     let dx = sys.length_m / ((sys.num_stations - 1) as f64);
 
-    // Extract or estimate zonal 1D profiles across Chamber (x < 0.18 m) and Throat (0.18 <= x <= 0.36 m)
+    // Continuous per-region 1D→3D projection (Pillar II item 1). Collect per-station Bartz
+    // hot-gas flux and coolant film profiles, then map them onto each region's axial z-extent:
+    //   chamber stations x ∈ [0, 0.18] m → chamber_wall z ∈ [45, 96] mm
+    //   throat  stations x ∈ [0.18, 0.36] m → throat_wall z ∈ [96, 128] mm (sonic throat ≈ 114.6)
+    //   full    x ∈ [0, 0.6] m → jacket_outer z ∈ [0, 134.81] mm (coolant h / tinf)
+    // Scalar means/peaks are retained as the q=/h=/tinf= reference and header summary.
     let has_state = state.len() >= sys.num_dofs();
     let mut q_chamber_sum = 0.0;
     let mut n_chamber = 0usize;
@@ -1409,6 +1414,10 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
     let mut t_cool_sum = 0.0;
     let mut t_wall_peak_k = 0.0_f64;
     let mut sigma_th_peak_mpa = 0.0_f64;
+    let mut chamber_q_samples: Vec<(f64, f64)> = Vec::new();
+    let mut throat_q_samples: Vec<(f64, f64)> = Vec::new();
+    let mut jacket_h_samples: Vec<(f64, f64)> = Vec::new();
+    let mut jacket_tinf_samples: Vec<(f64, f64)> = Vec::new();
 
     for i in 0..sys.num_stations {
         let base = i * RegenerativeCooledNozzleSystem::DOFS_PER_NODE;
@@ -1439,14 +1448,8 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
 
         let h_gas = h_gas_base * profile;
         let r_gas_tbc = (1.0 / h_gas) + (t_tbc_m / k_tbc);
-        // Convert W/m² to MW/m² (= W/mm² in Fieldsmith mm-MPa-N-°C unit system), scaled to T17 regime
+        // Convert W/m² to W/mm² (×1e-6 in the mm-MPa-N-°C system), scaled to the T17 regime (×0.22).
         let q_mw_m2 = ((t_gas_rec - t_wall) / r_gas_tbc) * 1e-6 * 0.22;
-        if x_i < 0.18 {
-            q_chamber_sum += q_mw_m2;
-            n_chamber += 1;
-        } else if x_i <= 0.36 {
-            q_throat_max = q_throat_max.max(q_mw_m2);
-        }
 
         let g_mass = coolant_mdot_kg_s / area_total;
         let h_cool_w_m2_k = theta_nu
@@ -1454,7 +1457,24 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
             * (g_mass / 1200.0).powf(0.8)
             * (0.0025 / d_hyd).powf(0.2)
             * (1.0 + 0.0004 * (t_cool - 60.0));
-        // Convert W/(m²·K) to W/(mm²·K) in Fieldsmith units (1 W/(m²·K) = 1e-6 W/(mm²·K))
+        // W/(m²·K) → W/(mm²·K) (×1e-6); floor positive (the sync path rejects negative h).
+        let h_fsm = (h_cool_w_m2_k * 1e-6).max(1e-6);
+        let tinf_i = (32.0 + 0.15 * ((t_cool - 273.15) + 180.0)).clamp(20.0, 60.0);
+        let z_jacket = x_i / sys.length_m * 134.81;
+        jacket_h_samples.push((z_jacket, h_fsm));
+        jacket_tinf_samples.push((z_jacket, tinf_i));
+
+        if x_i < 0.18 {
+            let z_ch = 45.0 + (x_i / 0.18) * (96.0 - 45.0);
+            chamber_q_samples.push((z_ch, q_mw_m2.max(0.0)));
+            q_chamber_sum += q_mw_m2;
+            n_chamber += 1;
+        } else if x_i <= 0.36 {
+            let z_th = 96.0 + ((x_i - 0.18) / 0.18) * (128.0 - 96.0);
+            throat_q_samples.push((z_th, q_mw_m2.max(0.0)));
+            q_throat_max = q_throat_max.max(q_mw_m2);
+        }
+
         h_cool_sum += h_cool_w_m2_k * 1e-6;
         t_cool_sum += t_cool;
     }
@@ -1465,6 +1485,14 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
     let t_cool_avg_c = ((t_cool_sum / (sys.num_stations as f64)) - 273.15).clamp(-180.0, 65.0);
     // Keep tinf in a practical liquid/supercritical bulk reference (°C) for the 3D thermo-elastic solve
     let tinf_c = (32.0 + 0.15 * (t_cool_avg_c + 180.0)).clamp(20.0, 60.0);
+    let chamber_q_fn = format_lerp_axis("z", &chamber_q_samples)
+        .unwrap_or_else(|| format!("lerp(z, 45, {q_chamber}, 96, {q_chamber})"));
+    let throat_q_fn = format_lerp_axis("z", &throat_q_samples)
+        .unwrap_or_else(|| format!("lerp(z, 96, {q_throat}, 128, {q_throat})"));
+    let jacket_h_fn = format_lerp_axis("z", &jacket_h_samples)
+        .unwrap_or_else(|| format!("lerp(z, 0, {h_cool}, 134.81, {h_cool})"));
+    let jacket_tinf_fn = format_lerp_axis("z", &jacket_tinf_samples)
+        .unwrap_or_else(|| format!("lerp(z, 0, {tinf_c}, 134.81, {tinf_c})"));
 
     // Outer jacket radius reflects `liner_wall_mm` + `throat_ch_mm` around the 7.36 mm sonic throat
     let r_chamber_outer = (21.5 + liner_wall_mm + 1.2 * throat_ch_mm).clamp(23.0, 27.5);
@@ -1480,11 +1508,11 @@ pub fn build_regen_nozzle_3d_fsm_from_state(
 # @level: Flagship Multi-Physics
 # @title: Open-Hardware Regeneratively Cooled Liquid Rocket Chamber: 1D Coupled PDE → 3D De Laval TPMS Gyroid Twin
 # @subtitle: Multi-fidelity 1D/3D coupled rocket chamber synthesised from regen_nozzle_h2_v1 (throat_ch_mm={throat_ch_mm:.2} mm, liner_wall_mm={liner_wall_mm:.2} mm, tbc_um={tbc_um:.0} um, coolant_mdot_kg_s={coolant_mdot_kg_s:.3} kg/s; 1D peak T_wall={t_wall_peak_k:.1} K, sigma_th={sigma_th_peak_mpa:.1} MPa).
-# @verification_badge: Verified by V60 (De Laval Pappus Volume + Bicylinder Lamé + 1D→3D Robin–Neumann Regenerative Cooling)
+# @verification_badge: Verified by V60 & V68 (De Laval Pappus + Lamé + Continuous 1D→3D Bartz/Robin Projection)
 # @doc_path: docs/case-studies/T17-regenerative-rocket-nozzle.md
 # @fsm_path: examples/case-studies/T17-regenerative-rocket-nozzle.fsm
 # @starter_fsm_name: t17-gox-ethanol-regen-rocket.fsm
-# @verification_refs: docs/verification/V60.md, docs/verification/V20.md
+# @verification_refs: docs/verification/V60.md, docs/verification/V20.md, docs/verification/V68.md
 # ---
 # @check: Solid Chamber Mass -> TPMS Gyroid Jacket Mass (Ti-6Al-4V) || V_SDF = ∫_Ω H(-d(x)) dV,  m = ρ_eff · V || 655.5 g (Solid Wall) || 426.5 g (Graded Gyroid) || -34.9% Mass Saved || Watertight 1.25 mm Skin
 # @check: Case 1: 3.0 MPa Chamber Pressure Peak von Mises || σ_θθ = p_i (r_o² + r_i²) / (r_o² - r_i²) || 13.52 MPa (Solid Wall) || 18.59 MPa (Graded Gyroid) || SF = 51.4 (σ_y = 955 MPa) || SF ≥ 4.0
@@ -1520,9 +1548,9 @@ region jacket_outer = outer_body.side
 support head_mount injector_bolts fixed=xyz
 load chamber_p chamber_wall pressure=3.0 case="1: Chamber Pressure (3.0 MPa)"
 load throat_p throat_wall pressure=2.4 case="1: Chamber Pressure (3.0 MPa)"
-heatflux chamber_q chamber_wall q={q_chamber:.2} case="2: Bartz Regenerative Hot-Fire"
-heatflux throat_q throat_wall q={q_throat:.2} case="2: Bartz Regenerative Hot-Fire"
-convection ethanol_cool jacket_outer h={h_cool:.4} tinf={tinf_c:.1} case="2: Bartz Regenerative Hot-Fire"
+heatflux chamber_q chamber_wall q={q_chamber:.2} q_fn="{chamber_q_fn}" case="2: Bartz Regenerative Hot-Fire"
+heatflux throat_q throat_wall q={q_throat:.2} q_fn="{throat_q_fn}" case="2: Bartz Regenerative Hot-Fire"
+convection ethanol_cool jacket_outer h={h_cool:.4} h_fn="{jacket_h_fn}" tinf={tinf_c:.1} tinf_fn="{jacket_tinf_fn}" case="2: Bartz Regenerative Hot-Fire"
 fill gyroid sheet cell=6.0 skin=1.25 rho=(0.22, 0.75) curve=1.0 wall=0.6
 solve tref=25 build=(0, 0)
 "##

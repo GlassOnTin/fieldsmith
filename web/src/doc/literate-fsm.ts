@@ -607,7 +607,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   T14: ['docs/verification/V57.md'],
   T15: ['docs/verification/V58.md'],
   T16: ['docs/verification/V59.md'],
-  T17: ['docs/verification/V60.md', 'docs/verification/V20.md'],
+  T17: ['docs/verification/V60.md', 'docs/verification/V20.md', 'docs/verification/V68.md'],
   T18: ['docs/verification/V66.md'],
   T19: ['docs/verification/V53.md', 'docs/verification/V60.md'],
   T20: ['docs/verification/V63.md', 'crates/fieldsmith-verify/tests/v63_architecture_lock.rs'],
