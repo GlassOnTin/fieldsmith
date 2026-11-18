@@ -1,7 +1,7 @@
 # A16 — Analytic Benchmark A16: 3D Graded TPMS Gyroid Capillary Wick Column FEA + 1D Jurin & Lucas–Washburn Wicking Workbench (V62)
 
-> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Pending verification (no shipped report yet)
-> **Repository Path**: `docs/analytic-tests/A16-jurin-capillary-rise-and-tpms-gyroid-wick.md` · **Starter Model**: `a16-jurin-capillary-tpms.fsm` · **Verification Reports**: —
+> **Category**: Analytic Verification Test · **Level**: Analytic Verification · **Verification**: Verified by V62 · Jurin + Lucas–Washburn + TPMS Hydraulic Radius · 3/3 PASS (< 0.01%)
+> **Repository Path**: `docs/analytic-tests/A16-jurin-capillary-rise-and-tpms-gyroid-wick.md` · **Starter Model**: `a16-jurin-capillary-tpms.fsm` · **Verification Reports**: `docs/verification/V62.md`
 
 Solve 3D two-pass homogenised P2 stress and mass savings in a Ti-6Al-4V TPMS Gyroid wick column, paired with the 1D Young–Dupré contact angle, Jurin equilibrium capillary rise h_Jurin = 2γ cos θ_e / (ρ g r_eff), and Lucas–Washburn wicking ODE workbench (V62).
 
@@ -9,9 +9,9 @@ Solve 3D two-pass homogenised P2 stress and mass savings in a Ti-6Al-4V TPMS Gyr
 
 | Quantity | Closed-Form Formula | Analytic Reference | Fieldsmith Measured | Difference | Tolerance |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| TPMS Gyroid Hydraulic Pore Radius r_eff = 2ε / S_v (L = 3.5 mm, ρ_s = 0.32) | `S_v = (3.091 / L) √(4ε(1−ε)),   r_eff = (1/r_TPMS + 1/(4r_bore))⁻¹` | **0.598 mm** | **0.598 mm** | 0.000% | Exact |
-| Jurin's Law Equilibrium Capillary Rise h_Jurin (θ_e = 25°, γ = 0.0728 N/m) | `h_Jurin = 2 γ cos θ_e / (ρ g r_eff)` | **22.58 mm** | **22.58 mm** | < 0.1% | ≤ 1.5% |
-| Hydrophilic (θ_e = 25°) vs Hydrophobic (θ_e = 125°) Sign Inversion | `cos(25°) = +0.9063 > 0  vs  cos(125°) = −0.5736 < 0` | **+22.58 mm / −14.29 mm** | **+22.58 mm / −14.29 mm** | < 0.1% | Exact Sign & Ratio |
+| TPMS Gyroid Hydraulic Pore Radius r_eff = 2ε / S_v (L = 3.5 mm, ρ_s = 0.32) | `S_v = (3.091 / L) √(4ε(1−ε)),   r_eff = (1/r_TPMS + 1/(4r_bore))⁻¹` | **1.0889 mm** | **1.0889 mm** | 0.000% | Exact |
+| Jurin's Law Equilibrium Capillary Rise h_Jurin (θ_e = 25°, γ = 0.0728 N/m) | `h_Jurin = 2 γ cos θ_e / (ρ g r_eff)` | **12.3971 mm** | **12.3970 mm** | 0.0002% | ≤ 1.5% |
+| Hydrophilic (θ_e = 25°) vs Hydrophobic (θ_e = 125°) Sign Inversion | `cos(25°) = +0.9063 > 0  vs  cos(125°) = −0.5736 < 0` | **+12.3970 mm / −7.8457 mm** | **+12.3970 mm / −7.8457 mm** | 0.000% | Exact Sign & Ratio |
 
 ## 1. Starter `.fsm` Model
 
@@ -23,7 +23,7 @@ material ti64
 
 let bore_r_mm = 0.80
 let contact_angle_deg = 25.0
-let jurin_rise_mm = 22.58
+let jurin_rise_mm = 12.40
 
 cylinder wick_column r=10 h=36 at=(0, 0, 18)
 cylinder central_bore r=4 h=32 at=(0, 0, 20) subtract
@@ -45,7 +45,7 @@ solve
 
 Open Fill (4) to inspect the TPMS Gyroid capillary wick inside the propellant/heat-pipe column (`cell=3.5 mm`), or open the Free-Surface Fluid (SPH) Workbench on Preset A16 (`capillary_rise_a16`) to sweep the Young–Dupré contact angle θ_e from hydrophilic (25°) to hydrophobic (125°).
 
-- **Expected Check**: Hydrophilic walls (θ_e < 90°) produce positive Jurin capillary rise h = +22.58 mm and capillary retention pressure Δp_cap = 220.9 Pa; hydrophobic walls (θ_e > 90°) invert the meniscus to depression h = −14.29 mm.
+- **Expected Check**: Hydrophilic walls (θ_e < 90°) produce positive Jurin capillary rise h = +12.40 mm and capillary retention pressure Δp_cap = 121.2 Pa; hydrophobic walls (θ_e > 90°) invert the meniscus to depression h = −7.85 mm.
 
 ### 2. Verify Structural & Capillary Retention Response in Results (3) *(Lens: `RESULTS`)*
 

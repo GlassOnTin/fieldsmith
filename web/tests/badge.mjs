@@ -6,7 +6,7 @@
 // resolving on disk) is gated separately by web/tests/registry.mjs; this suite gates the
 // rendered surface so the UI cannot quietly re-green a pending sheet.
 //
-// Samples the four pending sheets (A16, A18, A25, T18) and A1/A15 (verified, V1/V2/V61.md
+// Samples the three pending sheets (A18, A25, T18) and A1/A15/A16 (verified, V1/V2/V61/V62.md
 // shipped) across both view modes (contents list + detailed cards) under both light and dark
 // colour schemes, reading chip colour from getComputedStyle against live --warn / --ok
 // probes. It then drives the sheet-detail analytic-reference num span and the markdown
@@ -18,11 +18,11 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const PENDING = ['A16', 'A18', 'A25', 'T18'];
-const VERIFIED = ['A1', 'A15'];
+const PENDING = ['A18', 'A25', 'T18'];
+const VERIFIED = ['A1', 'A15', 'A16'];
 // Green ✓ chips per verified sheet in cards view (one per shipped verification ref);
 // the contents list collapses extra refs into a single "✓ V1+1" chip.
-const VERIFIED_REFS = { A1: 2, A15: 1 };
+const VERIFIED_REFS = { A1: 2, A15: 1, A16: 1 };
 
 // Self-contained in-page reader (arg-last): collect the verification chips inside each
 // contents card, plus the resolved --warn / --ok probe colours (hex→rgb normalised).
