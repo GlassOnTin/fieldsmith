@@ -1,17 +1,17 @@
-# T9 — Swirl Atomiser Nozzle, Combustor & Heat Exchanger — Predicting NOx
+# T9 — 3D Swirl Atomiser & Cooled Combustor Thermo-Structural FEA + 0D/1D Reduced-Order Spray Evaporation & Zeldovich NOx Workbench
 
-> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Lesson 9 · Multi-Physics · Swirl Spray, Heat Exchanger & NOx
-> **Repository Path**: `docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md` · **Starter Model**: `T9-swirl-atomiser-combustor-hx.fsm` · **Verification Reports**: `docs/verification/V51.md`
+> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V67 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection
+> **Repository Path**: `docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md` · **Starter Model**: `T9-swirl-atomiser-combustor-hx.fsm` · **Verification Reports**: `docs/verification/V67.md`
 
-Build a multi-part swirl fuel atomiser inside a cooled combustion chamber, and tune nozzle geometry to shrink fuel droplets and cut NOx emissions.
+Solve 3D P2 multi-material thermo-elastic stress across a CuCrZr swirl nozzle and SS316L heat-exchanger liner, paired with a 0D/1D reduced-order swirl film thickness (D₃₂), D² droplet evaporation, and Zeldovich thermal-NOx workbench.
 
 ## 1. Starter `.fsm` Model
 
 Save or load this script in the Fieldsmith UI (**Tutorials & Benchmarks** drawer) or run via CLI (`fieldsmith solve --report`):
 
 ```fsm
-fieldsmith 1
 name "T9 — Swirl Atomiser Nozzle, Combustor & Heat Exchanger"
+coupled annular_swirl_spray_combustor_v1
 material ss316l
 
 let orifice_r = 3.2
@@ -113,43 +113,38 @@ Breaking the triple bond of atmospheric N₂ has a huge activation temperature (
 
 ## 4. Reproducible Automation (MCP / REST API & CLI)
 
-### Tune Swirl Atomiser to Low-NOx Orifice Geometry via API (`set_param`)
-
-Shrink exit orifice radius orifice_r from 3.2 mm to 2.1 mm to thin the swirling fuel film and halve droplet Sauter Mean Diameter D₃₂.
+### Tune Swirl Atomiser to Low-NOx Orifice Geometry via API
 
 ```json
 {
-  "tool": "set_param",
+  "tool": "set_let",
   "arguments": {
-    "addr": "orifice_r",
-    "value": 2.1
+    "raw": "{\"name\":\"orifice_r\",\"value\":2.1}\nShrink exit orifice radius orifice_r from 3.2 mm to 2.1 mm to thin the swirling fuel film and halve droplet Sauter Mean Diameter D₃₂."
   }
 }
 ```
 
-### Increase Tangential Swirl Offset & Update Liner Flame Temperature via API (`set_param`)
-
-Increase tangential swirl port lever arm swirl_offset to 7.2 mm (raising Swirl Number S_g to 2.95 and cutting predicted NOx from 52 ppm to 16 ppm).
+### Increase Tangential Swirl Offset & Update Liner Flame Temperature via API
 
 ```json
 {
-  "tool": "set_param",
+  "tool": "set_let",
   "arguments": {
-    "addr": "swirl_offset",
-    "value": 7.2
+    "raw": "{\"name\":\"swirl_offset\",\"value\":7.2}\nIncrease tangential swirl port lever arm swirl_offset to 7.2 mm (raising Swirl Number S_g to 2.95 and cutting predicted NOx from 52 ppm to 16 ppm)."
   }
 }
 ```
 
-### Run 3D Combustor & Heat-Exchanger Thermo-Mechanical Solve via API (`solve_study`)
-
-Solve the 3D heat conduction and thermal-stress field across the swirl nozzle, combustor liner, and 4 regenerative heat-exchanger channels.
+### Run 3D Combustor & Heat-Exchanger Thermo-Mechanical Solve via API
 
 ```json
 {
-  "tool": "solve_study",
+  "tool": "solve",
   "arguments": {
-    "include_fine": false
+    "raw": "{\"kind\":\"solve\",\"dofs\":25000}\nSolve the 3D heat conduction and thermal-stress field across the swirl nozzle, combustor liner, and 4 regenerative heat-exchanger channels."
   }
 }
 ```
+
+---
+*Generated from `examples/case-studies/T9-swirl-atomiser-low-nox-combustor.fsm` by `node scripts/gen-sheet-docs.mjs`.*

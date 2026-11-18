@@ -599,7 +599,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   T6: ['docs/verification/V6.md', 'docs/verification/V7.md', 'docs/verification/V48.md'],
   T7: ['docs/verification/V22-MCP.md', 'docs/verification/V51.md'],
   T8: ['docs/verification/V52.md'],
-  T9: ['docs/verification/V51.md'],
+  T9: ['docs/verification/V67.md'],
   T10: ['docs/verification/V12.md', 'docs/verification/V53.md'],
   T11: ['docs/verification/V36.md', 'docs/verification/V54.md'],
   T12: ['docs/verification/V50.md', 'docs/verification/V55.md'],

@@ -4,11 +4,11 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V66`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V67`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
 - **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`)](#3-multiphysics-case-studies-t8t13-t16t18)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V66.md`)](#4-automated-verification-suite-reports-v1v66)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V67.md`)](#4-automated-verification-suite-reports-v1v67)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
@@ -77,7 +77,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 | ID | Title | Domain & Coupled Physics | Literate `.fsm` Source | Verification Report |
 | :--- | :--- | :--- | :--- | :--- |
 | **T8** | [T8 — Coupled Multi-Physics Systems: When Fluid Flow, Heat, Chemistry & Structure Interact](case-studies/T8-float-bath-cvd-coater.md) | Lesson 8 · Advanced · Coupled Multi-Physics | [`T8-float-bath-cvd-coater.fsm`](../examples/case-studies/T8-float-bath-cvd-coater.fsm) | [`V52`](verification/V52.md) |
-| **T9** | [T9 — Swirl Atomiser Nozzle, Combustor & Heat Exchanger — Predicting NOx](case-studies/T9-swirl-atomiser-low-nox-combustor.md) | Lesson 9 · Multi-Physics · Swirl Spray, Heat Exchanger & NOx | [`T9-swirl-atomiser-low-nox-combustor.fsm`](../examples/case-studies/T9-swirl-atomiser-low-nox-combustor.fsm) | [`V51`](verification/V51.md) |
+| **T9** | [T9 — Swirl Atomiser Nozzle, Combustor & Heat Exchanger — Predicting NOx](case-studies/T9-swirl-atomiser-low-nox-combustor.md) | Verified by V67 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection | [`T9-swirl-atomiser-low-nox-combustor.fsm`](../examples/case-studies/T9-swirl-atomiser-low-nox-combustor.fsm) | [`V67`](verification/V67.md) |
 | **T10** | [T10 — Multi-Material Bolted Assembly & Bolt Preload — V53](case-studies/T10-bimetal-preloaded-flange-valve.md) | V53 · Multi-Body Assembly · Per-Volume Material & Bolt Preload | [`T10-bimetal-preloaded-flange-valve.fsm`](../examples/case-studies/T10-bimetal-preloaded-flange-valve.fsm) | [`V12`](verification/V12.md), [`V53`](verification/V53.md) |
 | **T11** | [T11 — Spatially Varying Cell-Size & Multi-Zone Lattice Morphing — V54](case-studies/T11-multizone-tpms-heat-exchanger.md) | V54 · Multi-Zone TPMS · Cell-Size Grading & Family Morphing | [`T11-multizone-tpms-heat-exchanger.fsm`](../examples/case-studies/T11-multizone-tpms-heat-exchanger.fsm) | [`V36`](verification/V36.md), [`V54`](verification/V54.md) |
 | **T12** | [T12 — Topology Optimization & Level-Set Boundary Evolution — V55](case-studies/T12-levelset-evolver-aerospace-bracket.md) | V55 · Level-Set Topology Evolution & Conformal Infill | [`T12-levelset-evolver-aerospace-bracket.fsm`](../examples/case-studies/T12-levelset-evolver-aerospace-bracket.fsm) | [`V50`](verification/V50.md), [`V55`](verification/V55.md) |
@@ -88,7 +88,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V66`)
+## 4. Automated Verification Suite Reports (`V1`–`V67`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 

@@ -2914,6 +2914,34 @@ impl CoupledEngineeringSystem for AnnularSwirlSprayCombustorSystem {
 
 /// Project the converged 1D Annular Swirl Spray Combustor state (`h_0`, `L_b`, `h_b`, `D₃₂`,
 /// `T_flame`, `T_liner`, `exit_nox_ppm`) onto the 3D `T9` Swirl Atomiser & Combustor `.fsm` CAD twin.
+/// Compact `lerp(axis, s0, v0, s1, v1, ...)` from strictly increasing `(station_mm, value)`
+/// pairs at full IEEE-754 precision. Mirrors `fieldsmith_doc::spatial::SpatialFn::format_lerp_exact`
+/// (fieldsmith-solve does not depend on fieldsmith-doc); used by the pack 3D builders to project
+/// solved 1D/2D profiles onto spatial BC exprs (`temp_fn`/`q_fn`/`h_fn`/`tinf_fn`).
+fn format_lerp_axis(axis: &str, samples: &[(f64, f64)]) -> Option<String> {
+    if samples.len() < 2 {
+        return None;
+    }
+    let mut parts = vec![axis.to_string()];
+    let mut prev_s = f64::NEG_INFINITY;
+    let fmt = |x: f64| if x == 0.0 { "0".to_string() } else { format!("{x}") };
+    for &(s, v) in samples {
+        if !(s.is_finite() && v.is_finite()) {
+            return None;
+        }
+        if s <= prev_s + 1e-9 {
+            continue;
+        }
+        prev_s = s;
+        parts.push(fmt(s));
+        parts.push(fmt(v));
+    }
+    if parts.len() < 5 {
+        return None;
+    }
+    Some(format!("lerp({})", parts.join(", ")))
+}
+
 pub fn build_swirl_combustor_3d_fsm_from_state(
     sys: &AnnularSwirlSprayCombustorSystem,
     state: &[f64],
@@ -2923,27 +2951,35 @@ pub fn build_swirl_combustor_3d_fsm_from_state(
     let params = SwirlSprayCombustorParams::from_vectors(design_p, epistemic_theta);
     let rep = solve_annular_swirl_spray_combustor(&params);
 
-    let peak_liner_k = if state.len() >= sys.num_dofs() && sys.num_stations > 0 {
-        let mut max_tl = 0.0_f64;
-        for i in 0..sys.num_stations {
-            let tl = state[i * AnnularSwirlSprayCombustorSystem::DOFS_PER_NODE + 3];
-            if tl > max_tl {
-                max_tl = tl;
-            }
-        }
-        if max_tl > 273.15 {
-            max_tl
-        } else {
-            rep.liner_wall_temp_k
+    // Continuous axial liner-wall temperature profile (°C) projected onto the chamber bore.
+    // The monolithic state stores T_liner (K) at DOF offset +3 per station; station i sits at
+    // z_1d = i·60/(n−1) mm. The 3D chamber bore spans z ∈ [43, 101] mm, so z_3d = 43 + z_1d.
+    // The design-only fallback uses the solved 1D axial profile so it is also continuous.
+    let mut liner_samples: Vec<(f64, f64)> = Vec::new();
+    if state.len() >= sys.num_dofs() && sys.num_stations > 1 {
+        let n = sys.num_stations;
+        for i in 0..n {
+            let tl_k = state[i * AnnularSwirlSprayCombustorSystem::DOFS_PER_NODE + 3];
+            let z1d = (i as f64) * 60.0 / ((n - 1) as f64);
+            let tc = if tl_k > 273.15 { tl_k } else { rep.liner_wall_temp_k } - 273.15;
+            liner_samples.push((43.0 + z1d, tc));
         }
     } else {
-        rep.liner_wall_temp_k
+        for st in &rep.axial_profile {
+            liner_samples.push((43.0 + st.z_mm, st.liner_wall_temp_k - 273.15));
+        }
+    }
+    let liner_mean_c = if liner_samples.is_empty() {
+        rep.liner_wall_temp_k - 273.15
+    } else {
+        liner_samples.iter().map(|(_, t)| t).sum::<f64>() / liner_samples.len() as f64
     };
+    let liner_fn = format_lerp_axis("z", &liner_samples)
+        .unwrap_or_else(|| format!("lerp(z, 43, {liner_mean_c}, 101, {liner_mean_c})"));
 
     let orifice_r = params.atomiser_orifice_radius_mm;
     let swirl_slot_r = params.swirl_slot_radius_mm;
     let swirl_offset = params.swirl_port_offset_mm;
-    let flame_temp_c = (peak_liner_k - 273.15).clamp(280.0, 920.0);
     let coolant_temp_c = 60.0_f64;
     let h_eff = (0.012 + 0.08 * params.liner_effusion_porosity).clamp(0.010, 0.035);
 
@@ -2956,6 +2992,10 @@ pub fn build_swirl_combustor_3d_fsm_from_state(
 # @level: Flagship Multi-Physics
 # @title: 3D Swirl Atomiser & Cooled Combustor Thermo-Structural FEA + 1D Squire/Senecal KH Breakup & 16-Bin Villermaux–Marmottant Spray NOx
 # @subtitle: Projected from annular_swirl_spray_combustor_v1 (S_g={:.2}, X={:.3}, h_0={:.1} um, L_b={:.2} mm, h_b={:.1} um, D32={:.1} um, NOx={:.1} ppm).
+# @verification_badge: Verified by V67 · Continuous 1D axial liner-wall projection (Swirl KH/D²/Zeldovich) · PASS
+# @verification_refs: docs/verification/V67.md
+# @doc_path: docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md
+# @fsm_path: examples/case-studies/T9-swirl-atomiser-low-nox-combustor.fsm
 # === END LITERATE HEADER ===
 
 name "T9 — Swirl Atomiser Nozzle, Combustor & Heat Exchanger (r_o={orifice_r:.2}mm, D32={:.1}um, NOx={:.1}ppm)"
@@ -2967,7 +3007,7 @@ let swirl_offset = {swirl_offset:.3}
 let chamber_r = 22
 let liner_wall = 5
 let hx_r = 3.2
-let flame_temp = {flame_temp_c:.1}
+let flame_temp = {liner_mean_c:.1}
 let coolant_temp = {coolant_temp_c:.1}
 
 cylinder injector_flange r=34 h=8 at=(0, 0, 4)
@@ -2994,7 +3034,7 @@ region hot_combustor_wall = chamber_bore.side + exit_orifice.side
 region hx_coolant_walls = hx_chan_px.side + hx_chan_nx.side + hx_chan_py.side + hx_chan_ny.side
 support fix_flange flange_mount fixed=xyz
 load combustion_pressure hot_combustor_wall pressure=1.8 case="Combustor Pressure (18 bar)"
-temperature flame_zone hot_combustor_wall temp=0 + flame_temp case="Combustor Thermal & HX"
+temperature flame_zone hot_combustor_wall temp=0 + flame_temp temp_fn="{liner_fn}" case="Combustor Thermal & HX"
 temperature hx_cooling hx_coolant_walls temp=0 + coolant_temp case="Combustor Thermal & HX"
 convection hx_convection hx_coolant_walls h={h_eff:.4} tinf=0 + coolant_temp case="Combustor Thermal & HX"
 solve tref=20

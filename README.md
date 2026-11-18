@@ -135,8 +135,8 @@ the solved field.
   build-angle problems with O(1) epistemic UQ and p90/p10 contract sizing, and Bayesian
   calibration from bench observations.
 - Interactive Tutorials & Theory Manual (`T1–T16`, `Ch. 1–16`) and Coupled Multi-Physics Systems (`V52`,
-  Pilkington float-bath tin/glass/H₂-N₂ roof coupled PDE solver and swirl atomiser combustor
-  NOx predictor), plus multi-body assembly mechanics & bolt preload (`V53`, `T10`), spatially
+  Pilkington float-bath tin/glass/H₂-N₂ roof coupled PDE solver; `V67`, swirl atomiser combustor
+  NOx predictor with continuous 1D→3D liner-wall projection), plus multi-body assembly mechanics & bolt preload (`V53`, `T10`), spatially
   varying cell-size & multi-zone TPMS family morphing (`V54`, `T11`), level-set outer
   boundary topology evolution (`V55`, `T12`), electromagnetic Lorentz forces & vacuum systems (`V56`, `T13`),
   ISO/FED-STD-H28/VDI 2230 engineering fixings with underhead washers & mated hex/Nyloc nuts (`V57`, `T14`),
@@ -162,7 +162,7 @@ By what you want to do:
 
 The full build, including the verification suite:
 
-    cargo test -p fieldsmith-verify           # verification cases (V1–V66; V24/V25/V41 in scripts/)
+    cargo test -p fieldsmith-verify           # verification cases (V1–V67; V24/V25/V41 in scripts/)
     npm --prefix web install                  # once (if not done in Run the web app)
     bash scripts/build-wasm.sh                # build the WebAssembly analysis
     npm --prefix web -- run build             # production build into web/dist
