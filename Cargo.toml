@@ -61,3 +61,13 @@ opt-level = 3
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# Size-conscious codegen for the crates outside the coarse-solve hot path: the document
+# parser and the wasm glue monomorphise a lot of code that is not the FE assembly/solve loop.
+# opt-level=s shrinks their wasm contribution while core/solve/field (the coarse/refined solve
+# hot path) and mesh (the export mesher, a separate performance budget) stay at opt-level=3 for
+# speed. The native verify suite runs the dev profile, so design-point bit-identity is unaffected.
+[profile.release.package.fieldsmith-doc]
+opt-level = "s"
+[profile.release.package.fieldsmith-wasm]
+opt-level = "s"
