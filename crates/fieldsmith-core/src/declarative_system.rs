@@ -362,7 +362,6 @@ pub fn extract_system_section_grid(
                 fill_beta_per_mm,
                 fill_awet_per_mm,
             ) = if needs_fill_core {
-                let layer = layer.as_ref().expect("fill core requires a planar section");
                 if let Some(ref fill_spec) = doc.fill {
                     let t_grade = if (s_span_hi - s_span_lo).abs() > 1e-9 {
                         ((s_raw - s_span_lo) / (s_span_hi - s_span_lo)).clamp(0.0, 1.0)
@@ -375,35 +374,46 @@ pub fn extract_system_section_grid(
                             * (fill_spec.skin_max.unwrap_or(fill_spec.skin) - fill_spec.skin);
                     let erode = fill_spec.erode.unwrap_or(0.0).max(0.0) * (1.0 - g_curved);
                     let inset = sk + erode;
-                    let core_area = if solid_net_area <= 1e-12 || layer.polygons.is_empty() {
-                        0.0
-                    } else if inset.abs() <= 1e-12 && !has_keep {
-                        solid_net_area
+                    let core_area = if dom.radial {
+                        // Radial TPMS core: the lattice fills the solid body interior (the f<0
+                        // region, carried by void_area = circ·void_h in the meridional model). The
+                        // annular core area 2πr·void_height is reduced by the skin/erode inset on
+                        // both meridional faces.
+                        let circ = 2.0 * std::f64::consts::PI * s_eff.max(0.0);
+                        let void_h = if circ > 1e-9 { void_area / circ } else { 0.0 };
+                        circ * (void_h - 2.0 * inset).max(0.0)
                     } else {
-                        let band_hi = 2.0 * dom.slice_h;
-                        let core_layer = slice_field(
-                            |uvs| {
-                                let p = map_pt(uvs);
-                                let d3 = expr::eval(&compiled_target, p).v;
-                                let d_in = if d3 >= band_hi {
-                                    d3 + inset
-                                } else {
-                                    let sgn = if d3 < 0.0 { -1.0 } else { 1.0 };
-                                    sgn * min_dist_to_polygons_2d([uvs[0], uvs[1]], &layer.polygons)
-                                        + inset
-                                };
-                                if has_keep {
-                                    d_in.max(-expr::eval(&keep_expr, p).v)
-                                } else {
-                                    d_in
-                                }
-                            },
-                            dom.lo_perm,
-                            dom.hi_perm,
-                            s_eff,
-                            dom.slice_h,
-                        );
-                        core_layer.area().max(0.0)
+                        let layer = layer.as_ref().expect("fill core requires a planar section");
+                        if solid_net_area <= 1e-12 || layer.polygons.is_empty() {
+                            0.0
+                        } else if inset.abs() <= 1e-12 && !has_keep {
+                            solid_net_area
+                        } else {
+                            let band_hi = 2.0 * dom.slice_h;
+                            let core_layer = slice_field(
+                                |uvs| {
+                                    let p = map_pt(uvs);
+                                    let d3 = expr::eval(&compiled_target, p).v;
+                                    let d_in = if d3 >= band_hi {
+                                        d3 + inset
+                                    } else {
+                                        let sgn = if d3 < 0.0 { -1.0 } else { 1.0 };
+                                        sgn * min_dist_to_polygons_2d([uvs[0], uvs[1]], &layer.polygons)
+                                            + inset
+                                    };
+                                    if has_keep {
+                                        d_in.max(-expr::eval(&keep_expr, p).v)
+                                    } else {
+                                        d_in
+                                    }
+                                },
+                                dom.lo_perm,
+                                dom.hi_perm,
+                                s_eff,
+                                dom.slice_h,
+                            );
+                            core_layer.area().max(0.0)
+                        }
                     };
 
                     let a_mm = (fill_spec.cell

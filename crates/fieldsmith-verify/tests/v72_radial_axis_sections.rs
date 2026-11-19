@@ -136,15 +136,15 @@ fn v72_report() {
         0.0,
     ));
 
-    // Radial fill_* sections are rejected (the TPMS porous core path is planar-only).
+    // Radial fill_* sections are accepted (V74 lifts the planar-only TPMS core limit; see V74/A27).
     let bad = "fieldsmith 1\nname \"radial fill probe\"\nmaterial ti64\nbox blk size=(20, 20, 10) at=(0, 0, 5)\nfill gyroid sheet cell=4.0 skin=1.0 rho=(0.3, 0.7)\nregion w = blk.side\nregion base = blk.bottom\nsupport fix base fixed=xyz\nsystem s nodes=8 span=(2, 9) axis=r {\n  section Fa prop=fill_area mode=solid axis=r\n  state p init=\"1\" scale=1 unit=\"kPa\"\n  residual p eq=\"d_ds(p)\" bc_left=\"p - 1\"\n}\nsolve\n";
     let bad_doc = fsm::parse(bad).expect("radial fill probe parses");
     let bad_problems = bad_doc.validate();
     r.check(Check::absolute(
-        "Radial fill_* section rejected by validation (planar-only TPMS core)",
-        1.0,
-        if bad_problems.iter().any(|p| p.contains("radial") && p.contains("fill")) { 1.0 } else { 0.0 },
-        "-",
+        "Radial fill_* section accepted by validation (V74 lifts the planar-only TPMS core limit)",
+        0.0,
+        bad_problems.iter().filter(|p| p.contains("radial") && p.contains("fill")).count() as f64,
+        "problems",
         0.0,
     ));
 
@@ -171,7 +171,7 @@ fn v72_report() {
              A(19)={:.3} mm², D_h={:.3} mm (=2·4). The 1D radial Darcy–Poiseuille residual converges \
              and the @assert contracts pass verify. analyze_sdf_channel axis=r marches the same \
              annular profile (inlet {:.3} mm², outlet {:.3} mm², D_h {:.3} mm) with radial diffuser \
-             pressure recovery (outlet static ≥ inlet as A(r) grows). Radial fill_* sections are rejected (planar-only TPMS core). The planar \
+             pressure recovery (outlet static ≥ inlet as A(r) grows). Radial fill_* sections are accepted (V74 lifts the planar-only TPMS core limit). The planar \
              axis=z path is unchanged (A23 throat area 16π).",
             section(&solve, "A_flow")["entry"].as_f64().unwrap_or(0.0), 2.0*PI*6.0*b,
             section(&solve, "A_flow")["exit"].as_f64().unwrap_or(0.0),
@@ -184,7 +184,7 @@ fn v72_report() {
         "The radial model is the axisymmetric annular passage A(r)=2πr·b(r) from the meridional \
              (r,0,z) void height — exact for axisymmetric radial passages, a meridional approximation \
              for non-axisymmetric bodies. It supports area/perimeter/dh/count; the graded-TPMS fill_* \
-             core path remains planar-only. The 1D march reuses the shipped Darcy–Weisbach + Gnielinski \
+             core path is extended to axis=r by V74 (A27). The 1D march reuses the shipped Darcy–Weisbach + Gnielinski \
              residuals with the radial A(r)/D_h(r). The planar x/y/z marching-squares path is \
              byte-unchanged. One-sided targets are 0/1 indicators (the V56 convention).",
     );

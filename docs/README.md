@@ -4,15 +4,15 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A25`)](#1-analytic-verification-tests-a1a25--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V73`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A27`)](#1-analytic-verification-tests-a1a27--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V74`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
 - **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`)](#3-multiphysics-case-studies-t8t13-t16t18)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V73.md`)](#4-automated-verification-suite-reports-v1v73)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V74.md`)](#4-automated-verification-suite-reports-v1v74)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
-## 1. Analytic Verification Tests (`A1`–`A25` · Basilisk / Gerris Style)
+## 1. Analytic Verification Tests (`A1`–`A27` · Basilisk / Gerris Style)
 
 See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the discipline-by-discipline PDE breakdown and 1-line `cargo test` commands.
 
@@ -44,6 +44,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 | **A24** | [A24 — Analytic Benchmark A24: Conjugate Linear-Gaussian & Nonlinear Robin Thermal Bayesian MAP Calibration](analytic-tests/A24-bayesian-map-coupon-and-thermal-calibration.md) | Verified by V1, V20 & V63 · Exact Conjugate Gaussian MAP + Laplace Posterior σ_post + Nonlinear Robin Inverse | 0.100000 mm; 10015.385 N; 411.8439 N; 44.5000 °C; 0.002114 ± 0.000030 | [`V1`](verification/V1.md), [`V20`](verification/V20.md), [`V63`](verification/V63.md) |
 | **A25** | [A25 — Analytic Benchmark A25: 3D Droplet Containment Vessel Structural FEA + 2D Analytic Biharmonic Spurious Capillary Eddy Workbench (V65)](analytic-tests/A25-spurious-capillary-eddies-geometry-error.md) | Verified by V65 · 5-Scheme Curvature Error & 8-Eddy Parasitic Current Hierarchy · 5/5 PASS | Ca_max = 2.815×10⁻⁴; Ca_max = 1.032×10⁻⁵; Ca_max = 1.909×10⁻⁷; Ca_max = 3.446×10⁻⁸; Ca_max = 1.053×10⁻¹⁰ | [`V65`](verification/V65.md) |
 | **A26** | [A26 — Analytic Benchmark A26: Radial Annular Diffuser SDF Sections (axis=r) & Coupled 1D Radial Darcy Flow (V72)](analytic-tests/A26-radial-annular-diffuser-sections.md) | Verified by V72 · Radial axis=r annular sections A(r)=2πr·b, D_h=2b + coupled 1D radial flow | A(6) = 150.796 mm²,  A(19) = 477.522 mm²; 8.000 mm; Δp_radial ≥ 0 | [`V72`](verification/V72.md) |
+| **A27** | [A27 — Analytic Benchmark A27: Radial TPMS Gyroid-Core SDF Sections (axis=r) & Coupled 1D Radial Darcy Flow (V74)](analytic-tests/A27-radial-tpms-core-sections.md) | Verified by V74 · Radial axis=r graded-TPMS fill_* core sections A_core(r)=2πr·(b−2·skin) + coupled 1D radial Darcy flow | A_core(6) = 75.398 mm²,  A_core(19) = 238.761 mm²; PASS; Δp_core ≥ 0 | [`V74`](verification/V74.md) |
 
 ---
 
@@ -89,7 +90,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V73`)
+## 4. Automated Verification Suite Reports (`V1`–`V74`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 

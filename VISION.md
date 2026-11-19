@@ -89,7 +89,7 @@ Stéphane Popinet's Gerris and Basilisk codes:
 │   ├─ fieldsmith-api     versioned JSON request/response runner (sweeps)   │
 │   ├─ fieldsmith-mcp     stdio & HTTP MCP server + LAN peer discovery      │
 │   ├─ fieldsmith-worker  Noise-encrypted session/worker remote execution   │
-│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V73)        │
+│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V74)        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -174,7 +174,7 @@ Every feature or verification case (`V#`) added to the repository must satisfy f
 
 ## 5. Delivered foundation (`v0.1` – `v0.14`) and the strategic direction ahead (`v0.15` → `v1.0`)
 
-### 5.1 What is proven and shipping today (`V1` – `V73`)
+### 5.1 What is proven and shipping today (`V1` – `V74`)
 
 Across versions `v0.1` through `v0.14` ([`README.md`](README.md), [`docs/README.md`](docs/README.md),
 [`docs/verification/`](docs/verification/)), Fieldsmith has established:
@@ -256,7 +256,7 @@ focuses on five compounding pillars:
    (`resolve_coupled_doc`, `V71`) makes `fieldsmith solve <coupled.fsm>` project the pack state too,
    seeding design levers from the doc's `let`s so each static design point is preserved (T9
    `orifice_r` 3.2 vs builder nominal 2.6); plain and declarative `system`-block docs are byte-unchanged.
-2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`/`A26`, `V63` §18 + `V69` + `V72` + `V73`):
+2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`/`A26`/`A27`, `V63` §18 + `V69` + `V72` + `V73` + `V74`):
    Cross-sectional flow area `A(z)`, wetted perimeter `P_w(z)`, hydraulic diameter
    `D_h(z) = 4 A(z) / P_w(z)`, and local TPMS relative density `ρ(z)` are extracted from the 3D SDF
    graph so editing a revolve profile or Gyroid grading in `1. Shape` / `4. Fill` immediately
@@ -267,10 +267,14 @@ focuses on five compounding pillars:
    `analyze_sdf_channel`. The exact marching-squares contour shape-derivative
    `∂A_void/∂p = +∮(∂f/∂p)/|∇f| ds` (`V73`) replaces the locked-grid re-extraction central FD for
    planar section void-area metrics in the contract optimiser (one extraction, exact contour
-   integration; matches the analytic `2πr` derivative to 0.02 %). *Remaining:* radial `fill_*`
-   TPMS-core sections (planar-only today), full forward parameter-AD through the SDF field IR (the
-   contour method central-differences `∂f/∂p`), unifying `analyze_sdf_channel` with the `section`/fill
-   path, and a converged 3D-FEA-state↔1D fixed-point iteration.
+   integration; matches the analytic `2πr` derivative to 0.02 %). Radial-axis `fill_*` sections
+   (`A27`, `V74`) extend the annular model to the graded-TPMS porous core filling the solid body
+   interior: A_core(r)=2πr·(b−2·skin) with the homogenised gyroid relative density, porosity,
+   permeability, hydraulic diameter and wetted area from the sheet-law calibration at the graded
+   density (matched to an independent recompute to 1e-6); the planar `fill_*` path is byte-unchanged.
+   *Remaining:* full forward parameter-AD through the SDF field IR (the contour method
+   central-differences `∂f/∂p`), unifying `analyze_sdf_channel` with the `section`/fill path, and a
+   converged 3D-FEA-state↔1D fixed-point iteration.
 
 #### Pillar III — End-to-End 3D Adjoint Shape & Lattice-Grading Sensitivities (`dJ/d(let)`, `dJ/dρ_e`)
 
