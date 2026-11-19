@@ -5366,9 +5366,9 @@ impl CoupledEngineeringSystem for FloatBathCoaterDesignSystem {
         let y_max = y0.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let span = (y_max - y_min).max(1e-6);
         let mut samples: Vec<(f64, f64)> = Vec::with_capacity(ny);
-        for j in 0..ny {
+        for (j, &y) in y0.iter().enumerate().take(ny) {
             let t = if j < r_ny { vf.glass_temp_c[0][j] } else { vf.tin_temp_c[0][j] };
-            let y3d = -32.0 + 64.0 * (y0[j] - y_min) / span;
+            let y3d = -32.0 + 64.0 * (y - y_min) / span;
             samples.push((y3d, t));
         }
         let spout_fn = crate::coupled_system::format_lerp_axis("y", &samples);

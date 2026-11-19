@@ -98,9 +98,9 @@ fn v70_report() {
     let mut max_rel_err = 0.0_f64;
     let mut t_min = f64::INFINITY;
     let mut t_max = f64::NEG_INFINITY;
-    for j in 0..ny {
+    for (j, &y) in y0.iter().enumerate().take(ny) {
         let t = if j < r_ny { vf.glass_temp_c[0][j] } else { vf.tin_temp_c[0][j] };
-        let y3d = -32.0 + 64.0 * (y0[j] - y_min) / span;
+        let y3d = -32.0 + 64.0 * (y - y_min) / span;
         let got = f.eval([0.0, y3d, 0.0]);
         max_rel_err = max_rel_err.max(((got - t) / t).abs());
         t_min = t_min.min(got);

@@ -1,5 +1,5 @@
-//! V66 Verification Suite: T18 Multi-Regime Free-Surface Spout-Lip & Peregrine Wave Workbench
-//! + One-Way 3D FSI Slosh Baffle. Regime IV implicit Stokes visco-capillary spout-lip pour,
+//! V66 Verification Suite: T18 Multi-Regime Free-Surface Spout-Lip & Peregrine Wave Workbench +
+//! One-Way 3D FSI Slosh Baffle. Regime IV implicit Stokes visco-capillary spout-lip pour,
 //! the Regime I→II→III Peregrine breaking-wave air-entrainment cascade (with an independent
 //! Hinze-scale closed form), and the 2-case 3D P2 hydro-structural / thermocapillary solve.
 
