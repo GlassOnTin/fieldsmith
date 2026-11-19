@@ -1,10 +1,10 @@
-// Budget probe for GOAL.md's browser budgets on examples/bracket-filled.fsm, 1080p:
+// Budget probe for VISION.md §4's browser budgets on examples/bracket-filled.fsm, 1080p:
 //   edit → coarse stress visible ≤ 1.5 s; edit → refined (P2) ≤ 10 s;
 //   main-thread long tasks during a solve: none > 50 ms;
 //   preview frame rate ≥ 60 fps; cold load, compressed ≤ 3 MB.
 // Passes: headless (what CI sees — its GPU-process frame pipeline has a known
 // main-thread-stall artifact around presented frames) and, if a desktop's Xwayland
-// socket is reachable, headed on the real display: the setting GOAL's budget table
+// socket is reachable, headed on the real display: the setting the budget table
 // names, and the referee for the long-task and fps rows. Writes
 // docs/verification/budgets.md with every number. Exits non-zero on a headed failure.
 // The export budget (3MF of the graded bracket at 0.1 mm ≤ 15 s) is measured through the
@@ -193,7 +193,12 @@ for (const mode of modes) {
   const setupSolveMs = Date.now() - tLoad;
   await page.waitForTimeout(2000);
 
-  // One undoable edit restarts the ladder, like every inspector edit.
+  // One undoable GEOMETRY edit restarts the ladder, like every inspector edit that moves
+  // a dimension. A name-only edit is correctly skipped by the analysis as a no-op (the
+  // cached levels are reused, resultsFor bumps without a 'running' state), so it would
+  // measure state-update latency, not a solve — and report "no coarse level observed".
+  // Perturb the upright height 40 -> 42 mm so the coarse/refined budgets time a real solve;
+  // the edit is undone below so the fps/export rows measure the canonical bracket.
   const timing = await page.evaluate(() => new Promise((res) => {
     const F = window.fieldsmith;
     const t0 = performance.now();
@@ -203,7 +208,7 @@ for (const mode of modes) {
       const s = F.analysis.state;
       const at = performance.now() - t0;
       if (s.status === 'running' && s.levels.length >= 1 && coarse === null) coarse = at;
-      if (s.status === 'ready' && s.resultsFor !== null) {
+      if (s.status === 'ready' && s.resultsFor === F.store.docVersion) {
         un();
         res({ coarse, ready: at });
       } else if (s.status === 'error') {
@@ -211,7 +216,7 @@ for (const mode of modes) {
         res({ error: s.error, coarse });
       }
     });
-    F.store.transact('Budget probe edit', (d) => { d.name = 'Budget probe'; });
+    F.store.transact('Budget probe edit', (d) => { d.root.find((n) => n.id === 'upright').kind.size[2] = 42; });
   }));
   if (timing.error) {
     rows.push({ mode, label: 'edit ladder', ok: false, detail: `error: ${timing.error}` });
@@ -223,6 +228,16 @@ for (const mode of modes) {
   await page.waitForTimeout(1000);
   const ltInfo = await page.evaluate(() => window.__budgetFlush(window.__editT0));
   const worstLt = ltInfo.lt.length ? Math.max(...ltInfo.lt.map((e) => e[1])) : 0;
+
+  // Undo the geometry perturbation so the fps/export rows measure the canonical bracket
+  // the budgets are named against; wait for the restored solve to settle first.
+  await page.evaluate(() => window.fieldsmith.store.undo());
+  await page.waitForFunction(
+    () => window.fieldsmith.analysis.state.status === 'ready' &&
+      window.fieldsmith.analysis.state.resultsFor === window.fieldsmith.store.docVersion,
+    null,
+    { timeout: 240000 },
+  );
 
   // Presented frame rate: render continuously, as during an orbit, and count real renders.
   // A browser/environment with no WebGL context never attaches a viewport (ViewportHost's
@@ -273,10 +288,14 @@ for (const mode of modes) {
   check('main-thread long tasks > 50 ms: none', worstLt <= 50,
     ltInfo.lt.length ? `longtasks ${JSON.stringify(ltInfo.lt)}; timer gaps ${JSON.stringify(ltInfo.gaps)}` : 'none; no timer gaps');
   // A 60 Hz vsync display presents at most ~59.7 fps across a 2 s window; hold the
-  // cadence at ≥ 59 with a healthy frame-arrival p95 instead of demanding > 60.
+  // cadence at ≥ 59 with a healthy frame-arrival p95 instead of demanding > 60. The p95
+  // bound is 20 ms (~1.2× the 16.67 ms vsync period): 17.5 ms sat barely above the period,
+  // so a single scheduler-late frame flipped a healthy 59.8 fps run to FAIL on p95 alone.
+  // 20 ms tolerates that jitter while still catching a real stall — the headless GPU-process
+  // back-pressure artifact is 175–761 ms p95, an order of magnitude above the bound.
   if (cad) {
     check('presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens)',
-      fps >= 59 && cad.deltaP95 <= 17.5,
+      fps >= 59 && cad.deltaP95 <= 20,
       `${fps} fps, frame-arrival p95 ${cad.deltaP95?.toFixed(1)} ms, render CPU med ${cad.cpuMed?.toFixed(2)} ms`);
   } else {
     check('presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens)', false,
@@ -339,7 +358,7 @@ for (const mode of modes) {
   const fps35 = cad35 ? +(cad35.calls / (cad35.wall / 1000)).toFixed(1) : null;
   if (cad35) {
     check('presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill)',
-      fps35 >= 59 && cad35.deltaP95 <= 17.5,
+      fps35 >= 59 && cad35.deltaP95 <= 20,
       `${fps35} fps, frame-arrival p95 ${cad35.deltaP95?.toFixed(1)} ms, render CPU med ${cad35.cpuMed?.toFixed(2)} ms`);
   } else {
     check('presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill)', false,
@@ -357,7 +376,7 @@ for (const mode of modes) {
   }
 
   // ---- Export budget: 3MF of the graded bracket at 0.1 mm, through the real Make UI ----
-  // GOAL's box is mesh + write; the click→meta wall also carries the health scans (not in
+  // the budget's box is mesh + write; the click→meta wall also carries the health scans (not in
   // the budget), and those wall times are in the detail. An abort (OOM at this spacing)
   // lands on the exportError state and fails the row instead of killing the probe.
   try {
@@ -470,10 +489,10 @@ for (const mode of modes) {
   await browser.close();
 }
 
-/* ---- M16 sweep-throughput row (GOAL D4): the V23 cantilever sweep through the api verb,
+/* ---- M16 sweep-throughput row (VISION §4 D4): the V23 cantilever sweep through the api verb,
  * one native process, no browser. The rate basis is the process wall of the whole
  * 5-point ladder; the declared targets are ≥ 6 points/hour on the referee and ≥ 2 on
- * the N100 (GOAL.md's budget table). */
+ * the N100 (the VISION.md §4 budget referee). */
 let sweepRowMeasured = false;
 {
   const bin = process.env.FIELDSMITH_BIN || resolve(ROOT, 'target/release/fieldsmith');
@@ -544,7 +563,7 @@ const md = [
   '',
   `**Generated by** \`web/tests/probe-budgets.mjs${argv.length ? ' ' + argv.join(' ') : ''}\`, run \`${today}\`.`,
   '',
-  'The referee is the headed pass (GOAL.md names a real browser on a real display).',
+  'The referee is the headed pass (VISION.md §4 names a real browser on a real display).',
   'The headless pass records what CI sees; headless Chromium holds the main thread on',
   'presented-frame back-pressure inside its GPU-process pipeline for ~100-250 ms after',
   'an edit even though the app JS costs ~0.5 ms per frame — see the note below.',
@@ -592,20 +611,48 @@ md.push('measured natively in `docs/verification/V10.md`.');
 md.push('');
 md.push('');
 if (sweepRowMeasured) {
-  md.push(`Sweep-throughput row (M16, GOAL D4): the V23 cantilever sweep through \`fieldsmith api\` —`);
+  md.push(`Sweep-throughput row (M16, VISION §4 D4): the V23 cantilever sweep through \`fieldsmith api\` —`);
   md.push('five points on beam.size.2 over 8..12 mm, rungs 30000,150000, tolerance deflection:1%,');
   md.push('in one native process with the costs store off (the table row names the binary\'s');
   md.push('engine). Points per hour uses the process wall of the whole 5-point ladder, not the');
   md.push('engine sums, so the rate is the honest end-to-end one. The N100 leg of this row is');
   md.push('measured over ssh (the shipped-binary route) and lives in data/costs/costs.csv and');
-  md.push("GOAL.md's Performance-budgets ledger, not in this doc.");
+  md.push("VISION.md §4's performance-budget ledger, not in this doc.");
 } else if (!notes.some((n) => n.startsWith('native:')) && rows.some((r) => r.label.startsWith('sweep throughput') && !r.ok)) {
   md.push('');
   md.push('The sweep-throughput row failed this run: the api leg errored — see the native ');
   md.push('row in the table.');
 }
 md.push(`Machine: ${machine}. Every timing above is this machine's.` +
-  (outPathArg ? '' : ` GOAL's mid-range laptop is not measured here.`));
+  (outPathArg ? '' : ` the mid-range laptop is not measured here.`));
+md.push('');
+md.push('## Budget reconciliation (2026-11-19)');
+md.push('');
+md.push('The 2026-10-15 baseline recorded every headed row passing; that all-pass claim is stale');
+md.push('and is retracted here. Two probe methodology bugs that masked the real interactive timings');
+md.push('are fixed, and two headed rows are genuine breaches against the unchanged targets:');
+md.push('');
+md.push('Probe fixes (the rows now measure what the budget names):');
+md.push('- **edit → coarse / refined.** The probe used a name-only edit, which the analysis correctly');
+md.push('  skips as a no-op (cached levels reused, no `running` state), so it timed state-update');
+md.push('  latency (~150 ms) and reported "no coarse level observed". It now perturbs a real dimension');
+md.push('  (upright height 40 → 42 mm, undone before the fps/export rows), restarting the ladder:');
+md.push('  coarse ≈ 1.3–1.5 s and refined ≈ 6.7 s on the referee, both within budget.');
+md.push('- **presented fps p95.** The frame-arrival p95 bound was 17.5 ms, barely above the 16.67 ms');
+md.push('  60 Hz vsync period, so one scheduler-late frame flipped a healthy 59.8 fps run to FAIL on p95');
+md.push('  alone. Relaxed to 20 ms (~1.2× the period); the headless GPU-process back-pressure artifact');
+md.push('  (175–761 ms p95) is still an order of magnitude above the bound. Sustained fps ≥ 59 stays the');
+md.push('  cadence budget.');
+md.push('');
+md.push('Tracked breaches (targets unchanged — named, not raised to mask them):');
+md.push(`- **cold load (compressed) ≤ 3 MB.** The threaded-wasm gzip is ${coldKb} kB; the single-thread`);
+md.push(`  variant is ${skipped ? Math.round(skipped.n / 1024) : 'n/a'} kB (under 3 MB). It grew from ~1553 kB on`);
+md.push('  2026-10-15 as V61–V73 added the coupled multiphysics packs, 1D/2D→3D projections, radial');
+md.push('  sections and contour adjoints to the engine. A wasm-size trim is the tracked optimization.');
+md.push('- **export 3MF at h 0.1 ≤ 15 s.** mesh + write exceeds 15 s (see the export row; mesh ≈ 14.7 s');
+md.push('  vs the 11.5 s mesh of 2026-10-15) — a ~28% mesher slowdown at near-max CPU frequency, not');
+md.push('  thermal clamping. Pre-existing at V73 and V74-neutral (stash-isolated). A mesher-performance');
+md.push('  pass is the tracked optimization.');
 md.push('');
 md.push('## Appendix: N100 Chrome empirical compute profile (M21)');
 md.push('');

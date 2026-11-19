@@ -164,7 +164,13 @@ Every feature or verification case (`V#`) added to the repository must satisfy f
    files when `FIELDSMITH_BLESS=1` is set (or when a new report is created or a check fails).
 4. **Hardware budget referee.** The 32-thread workstation ([`budgets.md`](docs/verification/budgets.md))
    is the pass/fail interactive referee; secondary hardware (`N100`, `SM8750`) populates
-   empirical rows in [`data/costs/costs.csv`](data/costs/costs.csv).
+   empirical rows in [`data/costs/costs.csv`](data/costs/costs.csv). The 2026-11-19 reconciliation
+   retracted the stale 2026-10-15 all-pass claim, fixed two probe bugs (the coarse/refined edit now
+   perturbs a real dimension instead of a name-only no-op the analysis skips; the fps p95 bound
+   tolerates 60 Hz vsync jitter), and named two tracked breaches against unchanged targets: the
+   threaded-wasm cold load grew past 3 MB with the V61–V73 engine scope, and the 0.1 mm 3MF export
+   mesh slowed ~28% versus the October baseline. Both are optimization targets (wasm trim, mesher
+   performance), not budgets raised to mask them.
 5. **Interactive tutorials and exploratory agentic UX verification.** Every major capability
    lands with a new or updated Literate `.fsm` sheet in [`examples/`](examples/) and is verified
    by separate browser student subagent tracks (walking the tutorials, analytic benchmarks, and
