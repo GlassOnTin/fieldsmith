@@ -777,6 +777,188 @@ pub fn system_metric_derivative_for_param(
     Some(run())
 }
 
+/// Exact marching-squares contour shape-derivative of a planar section's void area with respect to
+/// a geometry parameter: `∂A_void/∂p = +∮ (∂f/∂p)/|∇f| ds` evaluated on the baseline marching-squares
+/// contour at station `station_s` (a single extraction, exact contour integration — no locked-grid
+/// re-extraction finite difference). The void loop encloses the `f>0` hole, so `A_void = ∫H(f)dx`
+/// and the sign is `+∮` (the `f<0` solid region would carry `-∮`). `∂f/∂p` is sampled by central
+/// difference of the SDF compiled at `p±δ` (consistent with the boundary-velocity `∂d/∂p` machinery);
+/// the contour differentiation itself is exact. Planar (`x/y/z`) sections only; radial sections use
+/// the meridional model.
+pub fn section_void_area_shape_derivative(
+    doc: &Document,
+    sec_name: &str,
+    station_s: f64,
+    pname: &str,
+    p0: f64,
+) -> Result<f64, crate::SetupError> {
+    let sb = doc
+        .system_block
+        .as_ref()
+        .ok_or_else(|| crate::SetupError("document has no system block".into()))?;
+    let sec_idx = sb
+        .sections
+        .iter()
+        .position(|s| s.name == sec_name)
+        .ok_or_else(|| crate::SetupError(format!("unknown section '{sec_name}'")))?;
+    let sec = &sb.sections[sec_idx];
+    let domains = lock_slice_domains(doc, sb).map_err(crate::SetupError)?;
+    let dom = domains[sec_idx];
+    if dom.radial {
+        return Err(crate::SetupError(
+            "exact contour shape-derivative is planar-only (radial sections use the meridional model)".into(),
+        ));
+    }
+    let addr = fieldsmith_doc::param::ParamAddr::parse(pname).map_err(crate::SetupError)?;
+    let delta = (1e-4 * p0.abs()).max(1e-6);
+    let compile = |d: &Document| -> Result<Expr, crate::SetupError> {
+        if let Some(ref nid) = sec.shape {
+            expr::placed_shape(d, nid)
+                .ok_or_else(|| crate::SetupError(format!("section shape '{nid}' not found")))
+        } else {
+            Ok(expr::compile_body(d))
+        }
+    };
+    let target = compile(doc)?;
+    let mut d_hi = doc.clone();
+    crate::sensitivity::apply_sens_param(&mut d_hi, &addr, p0 + delta).map_err(crate::SetupError)?;
+    let mut d_lo = doc.clone();
+    crate::sensitivity::apply_sens_param(&mut d_lo, &addr, p0 - delta).map_err(crate::SetupError)?;
+    let e_hi = compile(&d_hi)?;
+    let e_lo = compile(&d_lo)?;
+
+    let map_pt = |uvs: [f64; 3]| -> [f64; 3] {
+        let mut w = [0.0; 3];
+        w[dom.u_ax] = uvs[0];
+        w[dom.v_ax] = uvs[1];
+        w[dom.s_ax] = uvs[2];
+        w
+    };
+    let s_eff = if dom.s_cap_hi - dom.s_cap_lo > 2.0 * dom.cap_inset {
+        station_s.clamp(dom.s_cap_lo + dom.cap_inset, dom.s_cap_hi - dom.cap_inset)
+    } else {
+        0.5 * (dom.s_cap_lo + dom.s_cap_hi)
+    };
+    let layer = slice_field(
+        |uvs| expr::eval(&target, map_pt(uvs)).v,
+        dom.lo_perm,
+        dom.hi_perm,
+        s_eff,
+        dom.slice_h,
+    );
+    let mut da_dp = 0.0f64;
+    for poly in &layer.polygons {
+        if polygon_signed_area(poly) >= -1e-9 {
+            continue; // void (interior hole) loops only
+        }
+        let n = poly.len();
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            let ds = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            if ds < 1e-12 {
+                continue;
+            }
+            let m = map_pt([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), s_eff]);
+            let g = expr::eval(&target, m).g;
+            let gnorm = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+            if gnorm < 1e-9 {
+                continue;
+            }
+            let dd_dp = (expr::eval(&e_hi, m).v - expr::eval(&e_lo, m).v) / (2.0 * delta);
+            // The void loop encloses the f>0 hole, so A_void = ∫H(f)dx and ∂A_void/∂p = +∮(∂f/∂p)/|∇f| ds.
+            da_dp += (dd_dp / gnorm) * ds;
+        }
+    }
+    Ok(da_dp)
+}
+
+/// Exact section void-area metric derivative via the marching-squares contour shape-derivative,
+/// applying the section reduction (entry/exit/min/max/mean) over the station areas. The reduction
+/// station is selected from the baseline section grid; the derivative there is the exact contour
+/// integral (mean averages the per-station contour derivatives).
+fn exact_section_void_area_metric_derivative(
+    doc: &Document,
+    sec_name: &str,
+    red: &str,
+    pname: &str,
+    p0: f64,
+) -> Result<f64, crate::SetupError> {
+    let sb = doc
+        .system_block
+        .as_ref()
+        .ok_or_else(|| crate::SetupError("document has no system block".into()))?;
+    let sec_idx = sb
+        .sections
+        .iter()
+        .position(|s| s.name == sec_name)
+        .ok_or_else(|| crate::SetupError(format!("unknown section '{sec_name}'")))?;
+    let nodes = sb.nodes.max(1);
+    let stations: Vec<f64> = if nodes >= 2 {
+        (0..nodes)
+            .map(|i| sb.span[0] + (i as f64) * (sb.span[1] - sb.span[0]) / ((nodes - 1) as f64))
+            .collect()
+    } else {
+        vec![sb.span[0]]
+    };
+    let grid = extract_system_section_grid(doc, sb, None).map_err(crate::SetupError)?;
+    let areas: Vec<f64> = (0..nodes).map(|i| grid[sec_idx * nodes + i]).collect();
+    let deriv_at =
+        |idx: usize| section_void_area_shape_derivative(doc, sec_name, stations[idx], pname, p0);
+    let arg = |pick: fn(f64, f64) -> f64| -> usize {
+        areas
+            .iter()
+            .enumerate()
+            .reduce(|a, b| if pick(*a.1, *b.1) == *a.1 { a } else { b })
+            .map(|(i, _)| i)
+            .unwrap_or(0)
+    };
+    match red {
+        "entry" => deriv_at(0),
+        "exit" => deriv_at(nodes - 1),
+        "min" => deriv_at(arg(f64::min)),
+        "max" => deriv_at(arg(f64::max)),
+        "mean" => {
+            let mut sum = 0.0;
+            for i in 0..nodes {
+                sum += deriv_at(i)?;
+            }
+            Ok(sum / nodes as f64)
+        }
+        _ => Err(crate::SetupError(format!("unknown section reduction '{red}'"))),
+    }
+}
+
+/// Like [`system_metric_derivative_for_param`] but uses the exact marching-squares contour
+/// shape-derivative for planar section void-area metrics (`prop=area mode=void`), replacing the
+/// locked-grid re-extraction central FD; all other metrics fall back to the locked-grid FD.
+pub fn system_metric_derivative_exact(
+    doc: &Document,
+    metric: &str,
+    pname: &str,
+    p0: f64,
+) -> Option<Result<f64, crate::SetupError>> {
+    let m = metric.trim();
+    if let Some(rest) = m.strip_prefix("section.") {
+        if let Some((sec_name, red)) = rest.split_once('.') {
+            let sec_name = sec_name.trim();
+            let red = red.trim();
+            if let Some(sb) = &doc.system_block {
+                if let Some(sec) = sb.sections.iter().find(|s| s.name == sec_name) {
+                    if sec.prop == DeclSectionProp::Area
+                        && matches!(sec.mode, DeclSectionMode::Void)
+                    {
+                        return Some(exact_section_void_area_metric_derivative(
+                            doc, sec_name, red, pname, p0,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    system_metric_derivative_for_param(doc, metric, pname, p0)
+}
+
 /// Solved 0D/1D station profiles, extracted 3D `section` profiles, converged objectives, and 3D BC
 /// projection preview returned alongside [`fieldsmith_solve::coupled_system::SystemAnalysisResult`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

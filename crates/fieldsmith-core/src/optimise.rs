@@ -509,7 +509,7 @@ pub(crate) fn metric_derivative_for_param(
 ) -> Result<f64, SetupError> {
     let m = metric.trim();
     if let Some(res) =
-        crate::declarative_system::system_metric_derivative_for_param(doc, m, &ps.param, ps.nominal)
+        crate::declarative_system::system_metric_derivative_exact(doc, m, &ps.param, ps.nominal)
     {
         return res;
     }
