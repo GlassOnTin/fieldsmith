@@ -1943,6 +1943,259 @@ pub fn parse_touchstone_vna(text: &str) -> Result<Vec<VnaSamplePoint>, String> {
     Ok(points)
 }
 
+/// Linear-interpolate a bench trace at `freq_ghz`, returning a self-consistent [`VnaSamplePoint`]
+/// (Γ interpolated, then `|Γ|`, `S₁₁`, `VSWR`, Smith `r/x` and `Z` re-derived from it at 50 Ω).
+/// `None` when `freq_ghz` lies outside the trace's frequency span. The trace need not be sorted.
+pub fn interpolate_vna_trace(points: &[VnaSamplePoint], freq_ghz: f64) -> Option<VnaSamplePoint> {
+    let mut sorted: Vec<&VnaSamplePoint> = points.iter().collect();
+    if sorted.len() < 2 {
+        return None;
+    }
+    sorted.sort_by(|a, b| {
+        a.freq_ghz
+            .partial_cmp(&b.freq_ghz)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let f_lo = sorted[0].freq_ghz;
+    let f_hi = sorted[sorted.len() - 1].freq_ghz;
+    if freq_ghz < f_lo || freq_ghz > f_hi || (f_hi - f_lo).abs() < 1e-12 {
+        return None;
+    }
+    let mut lo = sorted[0];
+    let mut hi = sorted[sorted.len() - 1];
+    for w in sorted.windows(2) {
+        if w[0].freq_ghz <= freq_ghz && freq_ghz <= w[1].freq_ghz {
+            lo = w[0];
+            hi = w[1];
+            break;
+        }
+    }
+    let span = (hi.freq_ghz - lo.freq_ghz).max(1e-12);
+    let t = ((freq_ghz - lo.freq_ghz) / span).clamp(0.0, 1.0);
+    let lerp = |a: f64, b: f64| a + (b - a) * t;
+    let g_re = lerp(lo.gamma_re, hi.gamma_re);
+    let g_im = lerp(lo.gamma_im, hi.gamma_im);
+    let g_mag = (g_re * g_re + g_im * g_im).sqrt().clamp(1e-6, 0.99999);
+    let s11_db = 20.0 * g_mag.log10();
+    let vswr = (1.0 + g_mag) / (1.0 - g_mag).max(1e-6);
+    let den = ((1.0 - g_re).powi(2) + g_im.powi(2)).max(1e-9);
+    let smith_r = ((1.0 - g_re * g_re - g_im * g_im) / den).max(0.01);
+    let smith_x = (2.0 * g_im) / den;
+    Some(VnaSamplePoint {
+        freq_ghz,
+        band: if freq_ghz < 1.5 { "low_900" } else { "high_2400" }.to_string(),
+        z_real_ohm: smith_r * Z0_OHM,
+        z_imag_ohm: smith_x * Z0_OHM,
+        smith_r,
+        smith_x,
+        gamma_re: g_re,
+        gamma_im: g_im,
+        gamma_mag: g_mag,
+        s11_db,
+        vswr,
+        s21_db: lerp(lo.s21_db, hi.s21_db),
+        radiation_efficiency: lerp(lo.radiation_efficiency, hi.radiation_efficiency),
+        total_efficiency: lerp(lo.total_efficiency, hi.total_efficiency),
+        cfrp_absorption_fraction: lerp(lo.cfrp_absorption_fraction, hi.cfrp_absorption_fraction),
+    })
+}
+
+/// Resonant frequency (minimum `|Γ|`) of the bench points belonging to one band.
+fn trace_resonant_ghz(points: &[VnaSamplePoint], high_band: bool) -> Option<f64> {
+    points
+        .iter()
+        .filter(|p| (p.freq_ghz >= 1.5) == high_band)
+        .min_by(|a, b| {
+            a.gamma_mag
+                .partial_cmp(&b.gamma_mag)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|p| p.freq_ghz)
+}
+
+/// Per-band simulated-vs-measured agreement metrics (return loss, VSWR, impedance at the target
+/// frequency, plus RMS `S₁₁` and complex-`Γ` error over the overlapping sweep). `has_overlap` is
+/// false when the bench trace carries no points in this band (metrics then zero-filled).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VnaBandComparison {
+    pub band_label: String,
+    pub target_freq_ghz: f64,
+    pub has_overlap: bool,
+    pub n_overlap: usize,
+    pub sim_resonant_ghz: f64,
+    pub meas_resonant_ghz: f64,
+    /// Simulated minus measured resonance (MHz).
+    pub resonant_detuning_mhz: f64,
+    pub s11_sim_db: f64,
+    pub s11_meas_db: f64,
+    pub s11_err_db: f64,
+    pub vswr_sim: f64,
+    pub vswr_meas: f64,
+    pub z_sim_ohm: [f64; 2],
+    pub z_meas_ohm: [f64; 2],
+    pub rms_s11_err_db: f64,
+    pub rms_gamma_err: f64,
+}
+
+/// Dual-band simulated-vs-measured comparison of a model report against an imported bench trace.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VnaTraceCompareReport {
+    pub low_band: VnaBandComparison,
+    pub high_band: VnaBandComparison,
+    /// Point-count-weighted RMS `S₁₁` error across both bands (dB).
+    pub overall_rms_s11_err_db: f64,
+    pub meas_point_count: usize,
+}
+
+fn compare_band(
+    spec: &DroneAntennaDesignSpec,
+    sweep: &[VnaSamplePoint],
+    summary: &BandPerformanceSummary,
+    meas: &[VnaSamplePoint],
+    target_freq_ghz: f64,
+    high_band: bool,
+    band_label: &str,
+) -> VnaBandComparison {
+    let meas_res = trace_resonant_ghz(meas, high_band);
+    let sim_pt = evaluate_vna_point(spec, target_freq_ghz, high_band);
+    let meas_pt = interpolate_vna_trace(meas, target_freq_ghz);
+    let mut sum_s11_sq = 0.0;
+    let mut sum_gamma_sq = 0.0;
+    let mut n = 0usize;
+    for sp in sweep {
+        if let Some(mp) = interpolate_vna_trace(meas, sp.freq_ghz) {
+            let ds = sp.s11_db - mp.s11_db;
+            let dre = sp.gamma_re - mp.gamma_re;
+            let dim = sp.gamma_im - mp.gamma_im;
+            sum_s11_sq += ds * ds;
+            sum_gamma_sq += dre * dre + dim * dim;
+            n += 1;
+        }
+    }
+    let has_overlap = meas_res.is_some() && n > 0;
+    let (s11_meas, vswr_meas, z_meas) = match &meas_pt {
+        Some(mp) => (mp.s11_db, mp.vswr, [mp.z_real_ohm, mp.z_imag_ohm]),
+        None => (0.0, 0.0, [0.0, 0.0]),
+    };
+    let meas_res_ghz = meas_res.unwrap_or(target_freq_ghz);
+    VnaBandComparison {
+        band_label: band_label.to_string(),
+        target_freq_ghz,
+        has_overlap,
+        n_overlap: n,
+        sim_resonant_ghz: summary.resonant_freq_ghz,
+        meas_resonant_ghz: meas_res_ghz,
+        resonant_detuning_mhz: (summary.resonant_freq_ghz - meas_res_ghz) * 1000.0,
+        s11_sim_db: sim_pt.s11_db,
+        s11_meas_db: s11_meas,
+        s11_err_db: sim_pt.s11_db - s11_meas,
+        vswr_sim: sim_pt.vswr,
+        vswr_meas,
+        z_sim_ohm: [sim_pt.z_real_ohm, sim_pt.z_imag_ohm],
+        z_meas_ohm: z_meas,
+        rms_s11_err_db: if n > 0 { (sum_s11_sq / n as f64).sqrt() } else { 0.0 },
+        rms_gamma_err: if n > 0 { (sum_gamma_sq / n as f64).sqrt() } else { 0.0 },
+    }
+}
+
+/// Compare a simulated dual-band report against an imported bench `.s1p`/`.s2p` trace across the
+/// 868/915 MHz and 2.4 GHz bands (return loss, VSWR, impedance at target, RMS `S₁₁`/`Γ` error).
+/// This is the compare half of the T16 import → anchor → compare workbench flow.
+pub fn compare_vna_traces(
+    sim: &DroneAntennaAnalysisReport,
+    meas: &[VnaSamplePoint],
+) -> VnaTraceCompareReport {
+    let low_band = compare_band(
+        &sim.spec,
+        &sim.low_band_sweep,
+        &sim.low_band_summary,
+        meas,
+        sim.spec.target_low_freq_ghz,
+        false,
+        "Low-Band (868 / 915 MHz)",
+    );
+    let high_band = compare_band(
+        &sim.spec,
+        &sim.high_band_sweep,
+        &sim.high_band_summary,
+        meas,
+        sim.spec.target_high_freq_ghz,
+        true,
+        "High-Band (2.4 GHz)",
+    );
+    let n_tot = low_band.n_overlap + high_band.n_overlap;
+    let overall = if n_tot > 0 {
+        ((low_band.rms_s11_err_db.powi(2) * low_band.n_overlap as f64
+            + high_band.rms_s11_err_db.powi(2) * high_band.n_overlap as f64)
+            / n_tot as f64)
+            .sqrt()
+    } else {
+        0.0
+    };
+    VnaTraceCompareReport {
+        low_band,
+        high_band,
+        overall_rms_s11_err_db: overall,
+        meas_point_count: meas.len(),
+    }
+}
+
+/// Result of anchoring the model to an imported bench trace: the starting and anchored specs plus
+/// the before/after comparison, so the workbench can show the error reduction the anchor achieved.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DroneAntennaAnchorReport {
+    pub initial_spec: DroneAntennaDesignSpec,
+    pub anchored_spec: DroneAntennaDesignSpec,
+    pub before: VnaTraceCompareReport,
+    pub after: VnaTraceCompareReport,
+    pub iterations: usize,
+    pub meas_resonant_low_ghz: f64,
+    pub meas_resonant_high_ghz: f64,
+}
+
+/// Anchor the dual-band model to an imported bench trace by trimming each dipole arm length so the
+/// simulated resonance lands on the measured resonance (`f_res ∝ 1/L`), then re-synthesising the
+/// feed L-network. A resonance-aligning fit, not a full multi-objective S-parameter optimiser: it
+/// proves the import → anchor → compare path before real VNA hardware arrives. Bands absent from
+/// the trace are left untouched. `max_iters` is clamped to `1..=12`.
+pub fn anchor_drone_antenna_to_trace(
+    spec: &DroneAntennaDesignSpec,
+    meas: &[VnaSamplePoint],
+    max_iters: usize,
+) -> DroneAntennaAnchorReport {
+    let iters = max_iters.clamp(1, 12);
+    let meas_low = trace_resonant_ghz(meas, false);
+    let meas_high = trace_resonant_ghz(meas, true);
+    let before = compare_vna_traces(&analyze_drone_antenna(spec), meas);
+
+    let mut cur = spec.clone();
+    for _ in 0..iters {
+        let rep = analyze_drone_antenna(&cur);
+        if let Some(ml) = meas_low {
+            let ratio = (rep.low_band_summary.resonant_freq_ghz / ml.max(0.1)).clamp(0.8, 1.25);
+            cur.low_band_arm_length_mm = (cur.low_band_arm_length_mm * ratio).clamp(40.0, 320.0);
+        }
+        if let Some(mh) = meas_high {
+            let ratio = (rep.high_band_summary.resonant_freq_ghz / mh.max(0.1)).clamp(0.8, 1.25);
+            cur.high_band_arm_length_mm = (cur.high_band_arm_length_mm * ratio).clamp(15.0, 130.0);
+        }
+        let (l, c) = suggest_l_network_matching(&cur);
+        cur.match_series_nh = l;
+        cur.match_shunt_pf = c;
+    }
+
+    let after = compare_vna_traces(&analyze_drone_antenna(&cur), meas);
+    DroneAntennaAnchorReport {
+        initial_spec: spec.clone(),
+        anchored_spec: cur,
+        before,
+        after,
+        iterations: iters,
+        meas_resonant_low_ghz: meas_low.unwrap_or(spec.target_low_freq_ghz),
+        meas_resonant_high_ghz: meas_high.unwrap_or(spec.target_high_freq_ghz),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2030,5 +2283,65 @@ mod tests {
         assert!(res.adjoint_vs_tangent_max_rel_err < 1e-7);
         let fsm = sys.build_3d_fsm(&p_nom).expect("fsm_3d");
         assert!(fsm.trim_end().ends_with("solve"));
+    }
+
+    #[test]
+    fn test_interpolate_vna_trace_brackets_and_extrapolates_none() {
+        let spec = DroneAntennaDesignSpec::default();
+        let rep = analyze_drone_antenna(&spec);
+        let trace = &rep.low_band_sweep;
+        let f_mid = 0.5 * (trace[10].freq_ghz + trace[11].freq_ghz);
+        let ip = interpolate_vna_trace(trace, f_mid).expect("interpolate in-span");
+        assert!((ip.freq_ghz - f_mid).abs() < 1e-9);
+        // Self-consistency: S11 re-derived from interpolated Γ.
+        assert!((ip.s11_db - 20.0 * ip.gamma_mag.log10()).abs() < 1e-9);
+        // Bracketed value lies between the neighbours.
+        let lo = trace[10].s11_db.min(trace[11].s11_db);
+        let hi = trace[10].s11_db.max(trace[11].s11_db);
+        assert!(ip.s11_db >= lo - 1e-9 && ip.s11_db <= hi + 1e-9);
+        assert!(interpolate_vna_trace(trace, 0.5).is_none()); // below span
+        assert!(interpolate_vna_trace(trace, 1.2).is_none()); // above span
+        assert!(interpolate_vna_trace(&[], 0.9).is_none());
+    }
+
+    #[test]
+    fn test_anchor_to_synthetic_reference_reduces_error() {
+        // SYNTHETIC reference (model-generated, NOT a measurement): the default build's own sweep
+        // exported to Touchstone and re-imported, standing in for a future bench trace.
+        let reference_spec = DroneAntennaDesignSpec::default();
+        let reference_report = analyze_drone_antenna(&reference_spec);
+        let s2p = format_touchstone_s2p(&reference_report);
+        let meas = parse_touchstone_vna(&s2p).expect("parse synthetic reference .s2p");
+
+        // Start the model detuned (wrong arm lengths, no match) and anchor it to the reference.
+        let mut detuned = reference_spec.clone();
+        detuned.low_band_arm_length_mm = 150.0;
+        detuned.high_band_arm_length_mm = 56.0;
+        detuned.match_series_nh = 0.0;
+        detuned.match_shunt_pf = 0.0;
+
+        let anchor = anchor_drone_antenna_to_trace(&detuned, &meas, 8);
+        assert!(anchor.before.low_band.has_overlap && anchor.before.high_band.has_overlap);
+        // The anchor must reduce the dual-band RMS S11 error vs the detuned start.
+        assert!(
+            anchor.after.overall_rms_s11_err_db < anchor.before.overall_rms_s11_err_db,
+            "anchor did not reduce error: before {} after {}",
+            anchor.before.overall_rms_s11_err_db,
+            anchor.after.overall_rms_s11_err_db
+        );
+        // Anchored resonances land close to the synthetic reference resonances.
+        assert!(anchor.after.low_band.resonant_detuning_mhz.abs() < 12.0);
+        assert!(anchor.after.high_band.resonant_detuning_mhz.abs() < 30.0);
+        // The anchor extracts the measured resonances from the trace (min |Γ| per band), matching
+        // the reference report's own resonances. (Self-anchor is not an identity map: the anchor
+        // re-synthesises the L-network, so it is checked via resonance extraction, not RMS = 0.)
+        assert!(
+            (anchor.meas_resonant_low_ghz - reference_report.low_band_summary.resonant_freq_ghz).abs()
+                < 1e-6
+        );
+        assert!(
+            (anchor.meas_resonant_high_ghz - reference_report.high_band_summary.resonant_freq_ghz).abs()
+                < 1e-6
+        );
     }
 }

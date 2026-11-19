@@ -257,3 +257,84 @@ Runs the 3D quadratic (P2) tetrahedral finite-element solver on the optimised 4-
   }
 }
 ```
+
+## 5. VNA Measurement Rig Plan (anchoring the model to measured traces)
+
+The workbench import path (`.s1p`/`.s2p` Touchstone) and the import → anchor → compare flow are
+shipped and proven on a labelled synthetic reference trace (V76). The over-the-air measurement itself
+needs VNA hardware. This section specifies the rig that captures the real traces for the lr2021
+dual-band antenna: the sub-GHz channel at **868.9 MHz** and the 2.4 GHz ELRS Xrossband edges at
+**2404.5 MHz** and **2482.5 MHz**. It is buildable from hobbyist gear.
+
+### 5.1 Instrument
+
+A 2-port vector network analyzer covering both bands (roughly 800 MHz to 2.6 GHz):
+
+- **LiteVNA 64** (50 kHz–6.3 GHz, 2-port) or **NanoVNA V2 Plus4 / Plus4 Pro** (50 kHz–4.4 GHz, 2-port).
+  Both cover 868.9 MHz and 2.4 GHz and export Touchstone. These are the recommended hobbyist choices.
+- The original **NanoVNA-H4** (10 kHz–1.5 GHz) covers only the sub-GHz band (868.9 MHz); it cannot
+  measure 2.4 GHz. Use it only if the 2.4 GHz band is out of scope.
+- Scalar alternative (return loss only, no phase/Smith chart): a spectrum analyzer with a tracking
+  source plus a directional bridge covering both bands (typically used pro gear). This gives |S11|
+  but not complex Γ, so the Smith-chart and impedance anchoring lose information; a VNA is preferred.
+
+A 2-port VNA is needed for the full picture: port 1 measures the antenna match (S11), and the second
+port measures Port 1 ↔ Port 2 diversity isolation (S21). A 1-port capture (S11 only) is enough for the
+match anchor and is the minimum viable measurement.
+
+### 5.2 Calibration
+
+- **SOLT** (short–open–load–thru) at the coax reference plane, i.e. at the VNA port connectors or the
+  far end of the phase-stable coax pigtail. For a 1-port match capture, SOL on port 1 is sufficient;
+  for 2-port isolation, run the full SOLT including the thru step.
+- Use the cal kit that matches the VNA connectors (SMA standards; most NanoVNA/LiteVNA kits ship with
+  one). Calibrate at the sweep range and point count you will measure with.
+- **Move the reference plane to the antenna feed** with port extension (electrical-delay subtraction
+  of the pigtail/fixture) or fixture de-embedding. Port extension removes the pigtail phase length;
+  for higher accuracy, characterise the fixture as a 2-port `.s2p` and de-embed it. Without this step
+  the measured resonance includes the feed line, not just the antenna.
+
+### 5.3 Antenna fixture and reference plane
+
+- Feed the Gemini dipole pair through a **u.FL-to-SMA pigtail** or an **SMA edge-launch** connector,
+  matching the antenna under test. The reference plane is the antenna feed point after de-embedding
+  the pigtail (§5.2).
+- Mount the antenna on a **CFRP mock ground plane** (a carbon plate at the design standoff `d_cfrp`
+  and elevation `z_pod`) to replicate the drone's near-field eddy-current loading. Capture once in
+  free space and once on the CFRP mock to separate the antenna's own match from the carbon-frame
+  loading the model predicts.
+- Measure in free space: hold the antenna on a non-conductive foam/plastic stand, clear of hands,
+  bench, and metal by at least several wavelengths (λ ≈ 345 mm at 868.9 MHz, so ≥ 1 m clearance).
+- For 2-port isolation, terminate the unused diversity port in a **50 Ω load** when measuring S11,
+  then measure S21 between the two ports.
+
+### 5.4 Trace format and sweep
+
+- **Touchstone `.s1p`** (1-port S11) for the match anchor; **`.s2p`** (2-port S11/S21/S12/S22) for
+  diversity isolation. The workbench parses both (`parse_touchstone_vna`).
+- Option line `# GHz S DB R 50` (MHz also accepted; DB, MA, and RI formats all parse). Reference
+  impedance 50 Ω.
+- Sweep **800–1000 MHz** (covers 868.9 MHz) and **2300–2600 MHz** (covers 2404.5 / 2482.5 MHz), or a
+  single wide **100–3000 MHz** sweep. Use **≥ 401 points per band** so the resonance is resolved
+  (the NanoVNA default of 101 points is too coarse for the anchor's resonance fit).
+- Export from the VNA capture software (NanoVNA Saver, LiteVNA software) as `.s1p`/`.s2p`.
+
+### 5.5 Hardware Ian must provide
+
+1. A 2-port VNA covering both bands: **LiteVNA 64** or **NanoVNA V2 Plus4** (§5.1).
+2. A **SOLT cal kit** matching the VNA connectors (SMA short/open/load/thru).
+3. **u.FL-to-SMA / SMA pigtails and adapters**, plus phase-stable coax.
+4. The **antenna under test** (Gemini dual-band dipole pair) and a **CFRP mock ground-plane plate**.
+5. **50 Ω terminations** for the unused diversity port.
+6. A **non-conductive stand** (foam/plastic) for free-space measurement.
+7. A **laptop** with VNA capture software to export the `.s1p`/`.s2p`.
+
+### 5.6 Flow once the hardware arrives
+
+Capture the `.s1p`/`.s2p` per §5.4, then in the Antenna VNA Workbench: **Overlay Bench VNA** (import)
+→ **Anchor Model to Bench Trace** (trim the dipole arms onto the measured resonances, re-synthesise the
+L-network) → read the **compare readout** (simulated vs measured return loss, VSWR, and impedance at
+each band target, plus RMS S11/Γ error across 868.9 MHz and 2404.5/2482.5 MHz). V76 demonstrates this
+exact flow today on a clearly-labelled synthetic reference; the real trace replaces the synthetic one
+when the rig is built. The anchor is a resonance-aligning fit, not a full multi-objective S-parameter
+optimiser; the existing Auto-Optimiser remains the tool for full geometry/match synthesis.

@@ -5,6 +5,7 @@ import { viewApi } from './commands';
 import { ui, useApp } from './ui';
 import {
   DRONE_ANTENNA_TOPOLOGIES,
+  anchorDroneAntennaToTrace,
   analyzeDroneAntenna,
   buildDeadCatDroneFsmText,
   defaultOptimisedDroneAntennaSpec,
@@ -15,6 +16,7 @@ import {
   suggestLNetworkMatching,
   unoptimisedTuckedDroneAntennaSpec,
   type DroneAntennaAnalysisReport,
+  type DroneAntennaAnchorReport,
   type DroneAntennaDesignSpec,
   type DroneAntennaTopologyId,
   type PolarLobePoint,
@@ -898,6 +900,9 @@ export function AntennaWorkbenchModal() {
   const [autoSync3d, setAutoSync3d] = useState<boolean>(true);
   const [benchSweep, setBenchSweep] = useState<VnaSamplePoint[]>([]);
   const [benchFileName, setBenchFileName] = useState<string>('');
+  const [benchText, setBenchText] = useState<string>('');
+  const [benchIsSynthetic, setBenchIsSynthetic] = useState<boolean>(false);
+  const [anchorResult, setAnchorResult] = useState<DroneAntennaAnchorReport | null>(null);
   const touchstoneInputRef = useRef<HTMLInputElement | null>(null);
   const cadSyncTimerRef = useRef<number>(0);
   const pendingSpecRef = useRef<DroneAntennaDesignSpec | null>(null);
@@ -1093,6 +1098,9 @@ export function AntennaWorkbenchModal() {
       }
       setBenchSweep(pts);
       setBenchFileName(file.name);
+      setBenchText(text);
+      setBenchIsSynthetic(false);
+      setAnchorResult(null);
       ui.notify(`Overlaid ${pts.length} bench VNA points from ${file.name} on Smith Chart & VNA Plot`, 'info', 5000);
     } catch (e) {
       ui.notify(`Failed to import Touchstone file: ${e instanceof Error ? e.message : String(e)}`, 'error', 5000);
@@ -1114,10 +1122,47 @@ export function AntennaWorkbenchModal() {
     } catch {
       s2pText = formatTouchstoneS2p(analyzeDroneAntenna(benchSpec));
     }
+    // Clearly label this as a SYNTHETIC model-generated reference, NOT a real VNA measurement.
+    s2pText =
+      '! SYNTHETIC REFERENCE TRACE — model-generated, NOT a measured antenna trace.\n' +
+      '! Stands in for a future bench VNA capture so the import -> anchor -> compare flow can be\n' +
+      '! proven before hardware arrives. Replace with a real .s1p/.s2p from the rig (see T16 rig plan).\n' +
+      s2pText;
     const pts = parseTouchstoneVna(s2pText);
     setBenchSweep(pts);
-    setBenchFileName('sample-nanovna-bench.s2p');
-    ui.notify(`Loaded sample NanoVNA bench trace (${pts.length} pts) onto Smith Chart & VNA Plot`, 'info', 4000);
+    setBenchFileName('synthetic-reference.s2p');
+    setBenchText(s2pText);
+    setBenchIsSynthetic(true);
+    setAnchorResult(null);
+    ui.notify(`Loaded SYNTHETIC reference trace (${pts.length} pts, model-generated, not measured) onto Smith Chart & VNA Plot`, 'info', 4000);
+  };
+
+  const handleAnchorToBench = () => {
+    if (!benchText) {
+      ui.notify('Import or load a bench trace first, then anchor the model to it', 'error', 4000);
+      return;
+    }
+    try {
+      const res = anchorDroneAntennaToTrace(spec, benchText, 8);
+      setAnchorResult(res);
+      updateSpec(
+        {
+          low_band_arm_length_mm: res.anchored_spec.low_band_arm_length_mm,
+          high_band_arm_length_mm: res.anchored_spec.high_band_arm_length_mm,
+          match_series_nh: res.anchored_spec.match_series_nh,
+          match_shunt_pf: res.anchored_spec.match_shunt_pf,
+        },
+        true,
+        true,
+      );
+      ui.notify(
+        `Anchored model to ${benchIsSynthetic ? 'SYNTHETIC reference' : 'bench trace'}: RMS S₁₁ error ${res.before.overall_rms_s11_err_db.toFixed(2)} → ${res.after.overall_rms_s11_err_db.toFixed(2)} dB`,
+        'info',
+        5000,
+      );
+    } catch (e) {
+      ui.notify(`Anchor failed: ${e instanceof Error ? e.message : String(e)}`, 'error', 5000);
+    }
   };
 
   const activeBandSummary =
@@ -1291,9 +1336,18 @@ export function AntennaWorkbenchModal() {
               class="btn small"
               data-testid="antenna-load-sample-bench-btn"
               onClick={handleLoadSampleBenchVna}
-              title="Load a sample NanoVNA bench trace (.s2p) with pigtail/TPU detuning to inspect sim-vs-bench Smith & VNA overlay"
+              title="Load a SYNTHETIC model-generated reference trace (.s2p), clearly labelled as NOT a real measurement, to prove the import -> anchor -> compare flow before VNA hardware arrives"
             >
-              🧪 Sample NanoVNA (.s2p)
+              🧪 Synthetic Reference (.s2p)
+            </button>
+            <button
+              class="btn small"
+              data-testid="antenna-anchor-to-bench-btn"
+              onClick={handleAnchorToBench}
+              disabled={benchSweep.length === 0}
+              title="Anchor the model to the imported bench trace: trim the dipole arms onto the measured resonances and re-synthesise the L-network, then compare simulated vs measured return loss / VSWR / impedance across both bands"
+            >
+              🎯 Anchor Model to Bench Trace
             </button>
             {benchSweep.length > 0 && (
               <span
@@ -1301,19 +1355,22 @@ export function AntennaWorkbenchModal() {
                 style={{
                   fontSize: '10.5px',
                   fontFamily: 'var(--mono)',
-                  color: 'var(--ok)',
+                  color: benchIsSynthetic ? 'var(--warn)' : 'var(--ok)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
                 }}
               >
-                ✓ Bench: {benchFileName} ({benchSweep.length} pts)
+                {benchIsSynthetic ? '⚠ Synthetic' : '✓ Bench'}: {benchFileName} ({benchSweep.length} pts)
                 <button
                   type="button"
                   class="mini-btn"
                   onClick={() => {
                     setBenchSweep([]);
                     setBenchFileName('');
+                    setBenchText('');
+                    setBenchIsSynthetic(false);
+                    setAnchorResult(null);
                   }}
                 >
                   ✕
@@ -1331,6 +1388,41 @@ export function AntennaWorkbenchModal() {
               }}
             />
           </div>
+
+          {anchorResult && (
+            <div
+              data-testid="antenna-anchor-compare-readout"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                padding: '8px 10px',
+                marginTop: '6px',
+                border: '1px solid var(--line)',
+                borderRadius: '6px',
+                background: 'var(--panel-2)',
+                fontSize: '10.5px',
+                fontFamily: 'var(--mono)',
+                color: 'var(--text-2)',
+              }}
+            >
+              <div style={{ color: 'var(--text)', fontWeight: 600 }}>
+                Import → Anchor → Compare {benchIsSynthetic ? '(SYNTHETIC reference — not a measurement)' : '(bench trace)'}
+                {' '}· RMS S₁₁ error {anchorResult.before.overall_rms_s11_err_db.toFixed(2)} →{' '}
+                {anchorResult.after.overall_rms_s11_err_db.toFixed(2)} dB over {anchorResult.iterations} iterations
+              </div>
+              {[anchorResult.after.low_band, anchorResult.after.high_band].map((b) => (
+                <div key={b.band_label} data-testid={`antenna-anchor-compare-${b.band_label}`}>
+                  {b.band_label}: resonant {b.sim_resonant_ghz.toFixed(4)} GHz (sim) vs{' '}
+                  {b.meas_resonant_ghz.toFixed(4)} GHz (meas), detune {b.resonant_detuning_mhz.toFixed(1)} MHz ·
+                  S₁₁ {b.s11_sim_db.toFixed(1)} / {b.s11_meas_db.toFixed(1)} dB · VSWR {b.vswr_sim.toFixed(2)} /{' '}
+                  {b.vswr_meas.toFixed(2)} · Z {b.z_sim_ohm[0].toFixed(0)}+j{b.z_sim_ohm[1].toFixed(0)} /{' '}
+                  {b.z_meas_ohm[0].toFixed(0)}+j{b.z_meas_ohm[1].toFixed(0)} Ω · RMS S₁₁ {b.rms_s11_err_db.toFixed(2)} dB
+                  {!b.has_overlap && ' (no trace overlap)'}
+                </div>
+              ))}
+            </div>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--text-2)' }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>

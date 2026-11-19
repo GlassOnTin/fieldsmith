@@ -2406,6 +2406,48 @@ pub fn parse_touchstone_vna_wasm(touchstone_text: &str) -> Result<String, JsValu
     to_json(&pts)
 }
 
+/// Compare a simulated dual-band antenna VNA report against an imported bench Touchstone
+/// (`.s1p`/`.s2p`) trace: per-band return loss / VSWR / impedance at target plus RMS `S₁₁`/`Γ`
+/// error over the overlapping sweep (the compare half of the T16 import → anchor → compare flow).
+#[wasm_bindgen(js_name = compareVnaTraces)]
+pub fn compare_vna_traces_wasm(spec_json: &str, touchstone_text: &str) -> Result<String, JsValue> {
+    use fieldsmith_solve::antenna::{
+        analyze_drone_antenna, compare_vna_traces, parse_touchstone_vna, DroneAntennaDesignSpec,
+    };
+    let spec: DroneAntennaDesignSpec = if spec_json.trim().is_empty() {
+        DroneAntennaDesignSpec::default()
+    } else {
+        serde_json::from_str(spec_json)
+            .map_err(|e| js_err(format!("invalid DroneAntennaDesignSpec JSON: {e}")))?
+    };
+    let meas = parse_touchstone_vna(touchstone_text).map_err(js_err)?;
+    let sim = analyze_drone_antenna(&spec);
+    to_json(&compare_vna_traces(&sim, &meas))
+}
+
+/// Anchor the dual-band antenna model to an imported bench Touchstone trace by trimming the dipole
+/// arm lengths onto the measured resonances and re-synthesising the L-network, returning the
+/// before/after comparison (the T16 import → anchor → compare workbench flow). The trace may be a
+/// real VNA measurement or a clearly-labelled synthetic reference; the engine does not distinguish.
+#[wasm_bindgen(js_name = anchorDroneAntennaVna)]
+pub fn anchor_drone_antenna_vna_wasm(
+    spec_json: &str,
+    touchstone_text: &str,
+    max_iters: usize,
+) -> Result<String, JsValue> {
+    use fieldsmith_solve::antenna::{
+        anchor_drone_antenna_to_trace, parse_touchstone_vna, DroneAntennaDesignSpec,
+    };
+    let spec: DroneAntennaDesignSpec = if spec_json.trim().is_empty() {
+        DroneAntennaDesignSpec::default()
+    } else {
+        serde_json::from_str(spec_json)
+            .map_err(|e| js_err(format!("invalid DroneAntennaDesignSpec JSON: {e}")))?
+    };
+    let meas = parse_touchstone_vna(touchstone_text).map_err(js_err)?;
+    to_json(&anchor_drone_antenna_to_trace(&spec, &meas, max_iters))
+}
+
 /// Evaluate the 3D Multi-Regime Free-Surface & Capillary Fluid Simulation Suite:
 /// Automatically switches/blends between:
 /// - Regime I: Boussinesq–Peregrine (1967) Dispersive Potential Wave (`peregrine_potential`),

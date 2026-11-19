@@ -1336,6 +1336,18 @@ export function parseTouchstoneVnaWasm<TReport = unknown>(text: string): TReport
   return JSON.parse(w.parseTouchstoneVna(text));
 }
 
+export function compareVnaTracesWasm<TReport = unknown>(spec: unknown, touchstoneText: string): TReport {
+  return JSON.parse(w.compareVnaTraces(JSON.stringify(spec), touchstoneText));
+}
+
+export function anchorDroneAntennaVnaWasm<TReport = unknown>(
+  spec: unknown,
+  touchstoneText: string,
+  maxIters = 8,
+): TReport {
+  return JSON.parse(w.anchorDroneAntennaVna(JSON.stringify(spec), touchstoneText, maxIters));
+}
+
 export interface SphFluidSpec {
   scenario: string;
   auto_switch_regime: boolean;

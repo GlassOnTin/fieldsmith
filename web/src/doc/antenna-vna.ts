@@ -8,6 +8,8 @@
 
 import type { Document } from './types';
 import {
+  anchorDroneAntennaVnaWasm,
+  compareVnaTracesWasm,
   exportDroneTouchstoneS2pWasm,
   optimiseDroneAntennaVnaWasm,
   parseTouchstoneVnaWasm,
@@ -460,4 +462,65 @@ export function parseTouchstoneVna(text: string): VnaSamplePoint[] {
     });
   }
   return pts;
+}
+
+/** Per-band simulated-vs-measured agreement (return loss / VSWR / impedance at target, RMS S₁₁/Γ
+ *  error over the overlapping sweep). Mirrors `fieldsmith_solve::antenna::VnaBandComparison`. */
+export interface VnaBandComparison {
+  band_label: string;
+  target_freq_ghz: number;
+  has_overlap: boolean;
+  n_overlap: number;
+  sim_resonant_ghz: number;
+  meas_resonant_ghz: number;
+  resonant_detuning_mhz: number;
+  s11_sim_db: number;
+  s11_meas_db: number;
+  s11_err_db: number;
+  vswr_sim: number;
+  vswr_meas: number;
+  z_sim_ohm: [number, number];
+  z_meas_ohm: [number, number];
+  rms_s11_err_db: number;
+  rms_gamma_err: number;
+}
+
+/** Dual-band simulated-vs-measured comparison. Mirrors `VnaTraceCompareReport`. */
+export interface VnaTraceCompareReport {
+  low_band: VnaBandComparison;
+  high_band: VnaBandComparison;
+  overall_rms_s11_err_db: number;
+  meas_point_count: number;
+}
+
+/** Import → anchor → compare result. Mirrors `DroneAntennaAnchorReport`. */
+export interface DroneAntennaAnchorReport {
+  initial_spec: DroneAntennaDesignSpec;
+  anchored_spec: DroneAntennaDesignSpec;
+  before: VnaTraceCompareReport;
+  after: VnaTraceCompareReport;
+  iterations: number;
+  meas_resonant_low_ghz: number;
+  meas_resonant_high_ghz: number;
+}
+
+/** Compare the current model against an imported bench Touchstone trace (the compare half of the
+ *  T16 import → anchor → compare flow). The trace may be a real VNA measurement or a clearly
+ *  labelled synthetic reference; the engine treats them identically. */
+export function compareVnaTraces(
+  spec: DroneAntennaDesignSpec,
+  touchstoneText: string,
+): VnaTraceCompareReport {
+  return compareVnaTracesWasm<VnaTraceCompareReport>(spec, touchstoneText);
+}
+
+/** Anchor the model to an imported bench trace: trim the dipole arms onto the measured resonances
+ *  and re-synthesise the L-network, returning the before/after comparison. A resonance-aligning fit
+ *  that proves the flow before real VNA hardware arrives (not a full S-parameter optimiser). */
+export function anchorDroneAntennaToTrace(
+  spec: DroneAntennaDesignSpec,
+  touchstoneText: string,
+  maxIters = 8,
+): DroneAntennaAnchorReport {
+  return anchorDroneAntennaVnaWasm<DroneAntennaAnchorReport>(spec, touchstoneText, maxIters);
 }
