@@ -3079,6 +3079,97 @@ solve tref=20
     )
 }
 
+/// CLI solve-time projection bridge: solve the named coupled pack at the design point seeded
+/// from the document's `let`s (pack-specific aliases preserve the static design point — e.g. T9
+/// `orifice_r` = 3.2 vs the builder nominal 2.6), then return its projected 3D `.fsm` twin.
+/// Returns `None` for an unknown id or a failed solve. Used by
+/// `fieldsmith_core::declarative_system::resolve_coupled_doc` so `fieldsmith solve <coupled.fsm>`
+/// projects the pack state onto continuous spatial BCs instead of solving frozen scalar BCs.
+pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<String> {
+    fn seed(nominal: Vec<f64>, aliases: &[(&str, usize)], lets: &[(String, f64)]) -> Vec<f64> {
+        let mut p = nominal;
+        for (name, idx) in aliases {
+            if let Some((_, v)) = lets.iter().find(|(n, _)| n == name) {
+                if *idx < p.len() {
+                    p[*idx] = *v;
+                }
+            }
+        }
+        p
+    }
+    match id {
+        "regen_nozzle_h2_v1" => {
+            let sys = RegenerativeCooledNozzleSystem::default();
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("throat_ch_mm", 0), ("liner_wall_mm", 1), ("tbc_um", 2), ("coolant_mdot_kg_s", 3)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        "annular_swirl_spray_combustor_v1" => {
+            let sys = AnnularSwirlSprayCombustorSystem::default();
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("orifice_r", 2), ("swirl_slot_r", 1), ("swirl_offset", 0)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        "pilkington_float_bath_cvd_coater_v1" => {
+            let case = crate::float_bath::CffCase::uk5_reference().ok()?;
+            let sys = crate::float_bath::FloatBathCoaterDesignSystem::new(case, 10);
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("h_sill", 0), ("q_beam", 2), ("p_h2", 3), ("i_motor", 4)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let cfg = EngineConfig { dt_s: 3.0, num_bdf_steps: 1, max_newton_iters: 5, newton_tol: 1e-8, state_fd_eps: 1e-6 };
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &cfg, &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        "solar_candle_ignition_v1" => {
+            let sys = crate::candle_flame::SolarCandleIgnitionSystem;
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("d_lens", 0), ("f_lens", 1), ("i_solar", 3), ("wick_len", 4)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        "jwst_fastener_fixing_envelope_v1" => {
+            let sys = crate::fixings::FastenerFixingSystem::new();
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("torque_nm", 0), ("screw_d", 1), ("screw_pitch", 2), ("eng_len", 3)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        "deadcat_4in_gemini_antenna_v1" => {
+            let sys = crate::antenna::DeadCatGeminiAntennaSystem::new();
+            let p = seed(
+                sys.nominal_design_vector(),
+                &[("gemini_l900_mm", 1), ("gemini_l2400_mm", 2), ("gemini_skew_deg", 3), ("antenna_elev_mm", 4), ("tpu_pod_wall_mm", 5), ("match_series_nh", 6), ("match_shunt_pf", 7)],
+                lets,
+            );
+            let theta = sys.nominal_epistemic_vector();
+            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            sys.build_3d_fsm_from_state(&a.state, &p, &theta)
+        }
+        _ => None,
+    }
+}
+
 // ============================================================================
 // High-Level Coupled System Catalogue, Solve & Adjoint Optimisation API
 // ============================================================================

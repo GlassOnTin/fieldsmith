@@ -2297,8 +2297,9 @@ pub fn analyse_full(
     modes: Option<usize>,
     equilibrate: bool,
 ) -> Result<Analysis, SetupError> {
+    let coupled_doc = crate::declarative_system::resolve_coupled_doc(doc)?;
     let (sys_resolved, system_visual) =
-        crate::declarative_system::resolve_system_doc_and_visual(doc)?;
+        crate::declarative_system::resolve_system_doc_and_visual(&coupled_doc)?;
     let sdoc = structural_doc(sys_resolved.as_ref());
     let doc = sdoc.as_ref();
     let Prepared {

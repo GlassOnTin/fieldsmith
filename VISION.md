@@ -89,7 +89,7 @@ Stéphane Popinet's Gerris and Basilisk codes:
 │   ├─ fieldsmith-api     versioned JSON request/response runner (sweeps)   │
 │   ├─ fieldsmith-mcp     stdio & HTTP MCP server + LAN peer discovery      │
 │   ├─ fieldsmith-worker  Noise-encrypted session/worker remote execution   │
-│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V70)        │
+│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V71)        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -174,7 +174,7 @@ Every feature or verification case (`V#`) added to the repository must satisfy f
 
 ## 5. Delivered foundation (`v0.1` – `v0.14`) and the strategic direction ahead (`v0.15` → `v1.0`)
 
-### 5.1 What is proven and shipping today (`V1` – `V70`)
+### 5.1 What is proven and shipping today (`V1` – `V71`)
 
 Across versions `v0.1` through `v0.14` ([`README.md`](README.md), [`docs/README.md`](docs/README.md),
 [`docs/verification/`](docs/verification/)), Fieldsmith has established:
@@ -246,15 +246,16 @@ focuses on five compounding pillars:
 
 #### Pillar II — Multi-Fidelity Closure: 1D/2D Adjoint System Models ↔ 3D Continuum Fields
 
-1. **1D/2D coupled channel profiles projected onto 3D `.fsm` surfaces** (Shipped for `T9`/`T17`/`T8` — `V67`/`V68`/`V70`):
+1. **1D/2D coupled channel profiles projected onto 3D `.fsm` surfaces** (Shipped for `T9`/`T17`/`T8` — `V67`/`V68`/`V70`; CLI bridge `V71`):
    The 1D/2D monolithic Newton + adjoint workbench solves axial profiles for coolant bulk
    temperature `T_cool(z)`, convective film coefficient `h_cool(z)`, hot-gas heat flux `q_hot(z)`,
    and static pressure `p(z)`, and `build_3d_fsm_from_state` projects them onto the 3D `.fsm`
    surface regions as continuous `lerp(z,…)`/`lerp(y,…)` `heatflux`/`convection`/`temperature`
    fields, eliminating manual piecewise band transcription and coupling the 1D fluid/chemical
-   march to the 3D P2 thermo-elastic stress solve. *Remaining:* a CLI solve-time projection bridge
-   so `fieldsmith solve <coupled.fsm>` projects the pack state (today MCP/WASM/workbench-reachable),
-   seeding design levers from the doc's `let`s to preserve the static design point.
+   march to the 3D P2 thermo-elastic stress solve. The CLI solve-time projection bridge
+   (`resolve_coupled_doc`, `V71`) makes `fieldsmith solve <coupled.fsm>` project the pack state too,
+   seeding design levers from the doc's `let`s so each static design point is preserved (T9
+   `orifice_r` 3.2 vs builder nominal 2.6); plain and declarative `system`-block docs are byte-unchanged.
 2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`, `V63` §18 + `V69`):
    Cross-sectional flow area `A(z)`, wetted perimeter `P_w(z)`, hydraulic diameter
    `D_h(z) = 4 A(z) / P_w(z)`, and local TPMS relative density `ρ(z)` are extracted from the 3D SDF

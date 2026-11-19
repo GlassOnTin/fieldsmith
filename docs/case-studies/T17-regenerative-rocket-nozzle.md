@@ -1,7 +1,7 @@
 # T17 — Open-Hardware Regeneratively Cooled Liquid Rocket Chamber: GOX/Ethanol De Laval Contour & Stress-Graded TPMS Gyroid Jacket
 
-> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V60 & V68 (De Laval Pappus + Lamé + Tubular Modal + Continuous 1D→3D Bartz/Robin Projection)
-> **Repository Path**: `docs/case-studies/T17-regenerative-rocket-nozzle.md` · **Starter Model**: `t17-gox-ethanol-regen-rocket.fsm` · **Verification Reports**: `docs/verification/V60.md`, `docs/verification/V20.md`, `docs/verification/V68.md`
+> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V60, V68 & V71 (De Laval Pappus + Lamé + Tubular Modal + Continuous 1D→3D Bartz/Robin Projection + CLI bridge)
+> **Repository Path**: `docs/case-studies/T17-regenerative-rocket-nozzle.md` · **Starter Model**: `t17-gox-ethanol-regen-rocket.fsm` · **Verification Reports**: `docs/verification/V60.md`, `docs/verification/V20.md`, `docs/verification/V68.md`, `docs/verification/V71.md`
 
 Model the open-source gNSortino/OSREngines 2014-GOXEthanolRegenEngine from its exact RPA contour (Ø 36.05 mm bore, Ø 14.72 mm throat, Ø 26.86 mm exit), apply 3.0 MPa chamber pressure + Bartz hot-gas heat flux + ethanol coolant convection, and replace solid walls with a stress-graded TPMS Gyroid cooling jacket.
 

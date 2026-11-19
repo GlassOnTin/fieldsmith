@@ -1,7 +1,7 @@
 # T9 — 3D Swirl Atomiser & Cooled Combustor Thermo-Structural FEA + 0D/1D Reduced-Order Spray Evaporation & Zeldovich NOx Workbench
 
-> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V67 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection
-> **Repository Path**: `docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md` · **Starter Model**: `T9-swirl-atomiser-combustor-hx.fsm` · **Verification Reports**: `docs/verification/V67.md`
+> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V67 & V71 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection (CLI bridge)
+> **Repository Path**: `docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md` · **Starter Model**: `T9-swirl-atomiser-combustor-hx.fsm` · **Verification Reports**: `docs/verification/V67.md`, `docs/verification/V71.md`
 
 Solve 3D P2 multi-material thermo-elastic stress across a CuCrZr swirl nozzle and SS316L heat-exchanger liner, paired with a 0D/1D reduced-order swirl film thickness (D₃₂), D² droplet evaporation, and Zeldovich thermal-NOx workbench.
 

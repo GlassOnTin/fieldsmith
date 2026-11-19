@@ -6,11 +6,11 @@ fieldsmith 1
 # @level: Flagship Multi-Physics
 # @title: 3D Swirl Atomiser & Cooled Combustor Thermo-Structural FEA + 0D/1D Reduced-Order Spray Evaporation & Zeldovich NOx Workbench
 # @subtitle: Solve 3D P2 multi-material thermo-elastic stress across a CuCrZr swirl nozzle and SS316L heat-exchanger liner, paired with a 0D/1D reduced-order swirl film thickness (D₃₂), D² droplet evaporation, and Zeldovich thermal-NOx workbench.
-# @verification_badge: Verified by V67 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection
+# @verification_badge: Verified by V67 & V71 · Swirl Spray NOx & Continuous 1D→3D Liner-Wall Projection (CLI bridge)
 # @doc_path: docs/case-studies/T9-swirl-atomiser-low-nox-combustor.md
 # @fsm_path: examples/case-studies/T9-swirl-atomiser-low-nox-combustor.fsm
 # @starter_fsm_name: T9-swirl-atomiser-combustor-hx.fsm
-# @verification_refs: docs/verification/V67.md
+# @verification_refs: docs/verification/V67.md, docs/verification/V71.md
 # ---
 # @assert: Case 1 Combustor Pressure (18 bar) Stress || max_vm_elem:1 || >= 10.0 || >= 10.0 || MPa
 # @assert: Case 2 Combustor Thermal & HX Stress || max_vm_elem:2 || >= 200.0 || >= 200.0 || MPa

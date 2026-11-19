@@ -1,7 +1,7 @@
 # T8 — 3D Float-Bath & Rocket Nozzle Thermo-Structural FEA + 1D/2D Reduced-Order Coupled Multi-Physics & Adjoint Workbench
 
-> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V52 & V70 · Float-Bath 2D PDE + Solved Upstream Lateral Temperature Projection
-> **Repository Path**: `docs/case-studies/T8-float-bath-cvd-coater.md` · **Starter Model**: `t8-uk5-float-bath-twin.fsm` · **Verification Reports**: `docs/verification/V52.md`, `docs/verification/V70.md`
+> **Category**: Multiphysics Case Study · **Level**: Flagship Multi-Physics · **Verification**: Verified by V52, V70 & V71 · Float-Bath 2D PDE + Solved Upstream Lateral Temperature Projection (CLI bridge)
+> **Repository Path**: `docs/case-studies/T8-float-bath-cvd-coater.md` · **Starter Model**: `t8-uk5-float-bath-twin.fsm` · **Verification Reports**: `docs/verification/V52.md`, `docs/verification/V70.md`, `docs/verification/V71.md`
 
 Combine 3D P2 multi-material thermo-elastic FEA of the refractory float bath and regeneratively cooled nozzle with a fast 1D/2D reduced-order coupled multi-physics and sparse Adjoint sensitivity workbench.
 

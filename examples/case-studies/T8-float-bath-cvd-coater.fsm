@@ -6,11 +6,11 @@ fieldsmith 1
 # @level: Flagship Multi-Physics
 # @title: 3D Float-Bath & Rocket Nozzle Thermo-Structural FEA + 1D/2D Reduced-Order Coupled Multi-Physics & Adjoint Workbench
 # @subtitle: Combine 3D P2 multi-material thermo-elastic FEA of the refractory float bath and regeneratively cooled nozzle with a fast 1D/2D reduced-order coupled multi-physics and sparse Adjoint sensitivity workbench.
-# @verification_badge: Verified by V52 & V70 · Float-Bath 2D PDE + Solved Upstream Lateral Temperature Projection
+# @verification_badge: Verified by V52, V70 & V71 · Float-Bath 2D PDE + Solved Upstream Lateral Temperature Projection (CLI bridge)
 # @doc_path: docs/case-studies/T8-float-bath-cvd-coater.md
 # @fsm_path: examples/case-studies/T8-float-bath-cvd-coater.fsm
 # @starter_fsm_name: t8-uk5-float-bath-twin.fsm
-# @verification_refs: docs/verification/V52.md, docs/verification/V70.md
+# @verification_refs: docs/verification/V52.md, docs/verification/V70.md, docs/verification/V71.md
 # ---
 # @assert: Coater Slot Gravity Load Resultant |F_coater| || resultant_mag:1 || 28000.0 || 0.5% || N
 # @assert: Float-Bath Thermo-Elastic Peak von Mises Stress || max_vm_elem:2 || >= 100.0 || >= 100.0 || MPa

@@ -514,6 +514,27 @@ fn resolve_system_doc_inner<'a>(
     Ok(Cow::Owned(next_doc))
 }
 
+/// CLI solve-time projection bridge for `coupled <id>` documents that carry NO declarative
+/// `system` block: solve the named pack at the design point seeded from the document's `let`s
+/// (pack-specific aliases preserve the static design point) and replace the doc with its
+/// projected 3D `.fsm` twin (continuous spatial BCs). Plain docs and declarative `system`-block
+/// docs are returned borrowed (byte-unchanged) — the declarative pre-pass handles the latter.
+/// Fires only for `coupled && !system_block`, mirroring the MCP `solve_coupled_system` sync_cad path.
+pub fn resolve_coupled_doc(doc: &Document) -> Result<Cow<'_, Document>, crate::SetupError> {
+    if doc.system_block.is_some() {
+        return Ok(Cow::Borrowed(doc));
+    }
+    let Some(ref id) = doc.coupled_system else {
+        return Ok(Cow::Borrowed(doc));
+    };
+    let lets: Vec<(String, f64)> = doc.lets.iter().map(|l| (l.name.clone(), l.value)).collect();
+    let fsm_3d = fieldsmith_solve::coupled_system::solve_and_project_by_id(id, &lets)
+        .ok_or_else(|| crate::SetupError(format!("coupled system '{id}' solve/projection failed")))?;
+    let projected = fsm::parse(&fsm_3d)
+        .map_err(|e| crate::SetupError(format!("coupled '{id}' projected .fsm reparse: {e}")))?;
+    Ok(Cow::Owned(projected))
+}
+
 /// Synchronise an embedded `doc.system_block` equilibrium onto `doc` using compact (`.6`) `.fsm`
 /// `lerp(...)` formatting so printed `.fsm` source stays concise and self-consistent.
 pub fn sync_system_doc_compact(doc: &mut Document) -> Result<(), crate::SetupError> {

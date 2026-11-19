@@ -6,11 +6,11 @@ fieldsmith 1
 # @level: Flagship Multi-Physics
 # @title: Open-Hardware Regeneratively Cooled Liquid Rocket Chamber: GOX/Ethanol De Laval Contour & Stress-Graded TPMS Gyroid Jacket
 # @subtitle: Model the open-source gNSortino/OSREngines 2014-GOXEthanolRegenEngine from its exact RPA contour (Ø 36.05 mm bore, Ø 14.72 mm throat, Ø 26.86 mm exit), apply 3.0 MPa chamber pressure + Bartz hot-gas heat flux + ethanol coolant convection, and replace solid walls with a stress-graded TPMS Gyroid cooling jacket.
-# @verification_badge: Verified by V60 & V68 (De Laval Pappus + Lamé + Tubular Modal + Continuous 1D→3D Bartz/Robin Projection)
+# @verification_badge: Verified by V60, V68 & V71 (De Laval Pappus + Lamé + Tubular Modal + Continuous 1D→3D Bartz/Robin Projection + CLI bridge)
 # @doc_path: docs/case-studies/T17-regenerative-rocket-nozzle.md
 # @fsm_path: examples/case-studies/T17-regenerative-rocket-nozzle.fsm
 # @starter_fsm_name: t17-gox-ethanol-regen-rocket.fsm
-# @verification_refs: docs/verification/V60.md, docs/verification/V20.md, docs/verification/V68.md
+# @verification_refs: docs/verification/V60.md, docs/verification/V20.md, docs/verification/V68.md, docs/verification/V71.md
 # ---
 # @check: Solid Chamber Mass -> TPMS Gyroid Jacket Mass (Ti-6Al-4V) || V_SDF = ∫_Ω H(-d(x)) dV,  m = ρ_eff · V || 655.5 g (Solid Wall) || 426.5 g (Graded Gyroid) || -34.9% Mass Saved || Watertight 1.25 mm Skin
 # @check: Case 1: 3.0 MPa Chamber Pressure Peak von Mises || σ_θθ = p_i (r_o² + r_i²) / (r_o² - r_i²) || 13.52 MPa (Solid Wall) || 18.59 MPa (Graded Gyroid) || SF = 51.4 (σ_y = 955 MPa) || SF ≥ 4.0
