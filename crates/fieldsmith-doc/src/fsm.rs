@@ -2937,12 +2937,7 @@ fn parse_system_body_line(
                 None => None,
                 Some(ax) => {
                     let parsed = DeclAxis::parse(ax)
-                        .ok_or_else(|| err(format!("section '{name}': axis must be x, y, or z")))?;
-                    if parsed == DeclAxis::R {
-                        return Err(err(format!(
-                            "section '{name}': axis must be x, y, or z (not r)"
-                        )));
-                    }
+                        .ok_or_else(|| err(format!("section '{name}': axis must be x, y, z, or r")))?;
                     Some(parsed)
                 }
             };

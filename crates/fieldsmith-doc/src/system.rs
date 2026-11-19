@@ -587,9 +587,21 @@ impl DeclarativeSystem {
                 ));
             }
             let eff_ax = sec.axis.unwrap_or(self.axis);
-            if eff_ax == DeclAxis::R {
+            if eff_ax == DeclAxis::R
+                && matches!(
+                    sec.prop,
+                    DeclSectionProp::FillArea
+                        | DeclSectionProp::FillRho
+                        | DeclSectionProp::FillPorosity
+                        | DeclSectionProp::FillCell
+                        | DeclSectionProp::FillDh
+                        | DeclSectionProp::FillPerm
+                        | DeclSectionProp::FillBeta
+                        | DeclSectionProp::FillAwet
+                )
+            {
                 errs.push(format!(
-                    "{prefix}: section '{}' requires planar axis x, y, or z (got r)",
+                    "{prefix}: radial section '{}' supports area/perimeter/dh/count only (fill_* requires a planar axis)",
                     sec.name
                 ));
             }

@@ -22,6 +22,9 @@ pub enum ChannelAxis {
     Y,
     #[default]
     Z,
+    /// Radial march about the z axis: stations are radii `r`, and the flow area at `r` is the
+    /// annular passage `A(r) = 2πr·b(r)` from the meridional void height `b(r)` (axisymmetric).
+    R,
 }
 
 impl ChannelAxis {
@@ -30,7 +33,8 @@ impl ChannelAxis {
             "x" => Ok(Self::X),
             "y" => Ok(Self::Y),
             "z" | "" => Ok(Self::Z),
-            other => Err(format!("invalid channel axis '{other}' (expected x, y, or z)")),
+            "r" => Ok(Self::R),
+            other => Err(format!("invalid channel axis '{other}' (expected x, y, z, or r)")),
         }
     }
 }
@@ -259,6 +263,89 @@ fn internal_nusselt(re: f64, pr: f64, f_darcy: f64) -> f64 {
 
 /// Slice a `.fsm` document's SDF perpendicular to `spec.axis` and solve the 1D axial flow and
 /// convective heat-transfer profile across the extracted cross-sections.
+/// Radial (axisymmetric) passage areas at radius `r` about the z axis. Samples the SDF along the
+/// meridional line `(r, 0, z)` over `[z_lo, z_hi]`, accumulates the void (`f<0`) and solid (`f>0`)
+/// interval heights with linear root-polished crossings, and returns the annular flow areas
+/// `A = 2πr·b`, wetted perimeters `P_w = 2·(2πr)·n` (two circumferences per gap), and gap counts:
+/// `(void_area, void_perim, void_count, solid_area, solid_perim, solid_count)`. The hydraulic
+/// diameter of a single annular gap is `4A/P_w = 2b` (parallel-plate limit). Exact for axisymmetric
+/// radial passages; a meridional approximation otherwise.
+pub(crate) fn radial_passage_areas(
+    f: impl Fn([f64; 3]) -> f64,
+    r: f64,
+    z_lo: f64,
+    z_hi: f64,
+    dz: f64,
+) -> (f64, f64, usize, f64, f64, usize) {
+    let dz = dz.max(1e-4);
+    // Pad the meridional sampling range outward so the endpoints sit clearly outside the passage
+    // (avoids sampling exactly on the SDF boundary where f≈0 makes the crossing polish degenerate).
+    let z_lo = z_lo - dz;
+    let z_hi = z_hi + dz;
+    let span = (z_hi - z_lo).max(1e-6);
+    let n = (span / dz).ceil().max(2.0) as usize;
+    let hz = span / n as f64;
+    let circ = 2.0 * std::f64::consts::PI * r.max(0.0);
+    let val = |z: f64| f([r, 0.0, z]);
+    let mut void_h = 0.0f64;
+    let mut solid_h = 0.0f64;
+    let mut void_n = 0usize;
+    let mut solid_n = 0usize;
+    let mut prev_z = z_lo;
+    let mut prev_v = val(z_lo);
+    let mut prev_neg = prev_v < 0.0;
+    let mut last_cross = z_lo;
+    for j in 1..=n {
+        let z = z_lo + j as f64 * hz;
+        let v = val(z);
+        let neg = v < 0.0;
+        if neg != prev_neg {
+            // Bisection-polish the f=0 crossing between the previous grid sample and this one
+            // (the SDF is constant inside, so linear interpolation would overshoot the boundary).
+            let (mut a, mut b, mut fa) = (prev_z, z, prev_v);
+            for _ in 0..48 {
+                let m = 0.5 * (a + b);
+                let fm = val(m);
+                if (fm < 0.0) == (fa < 0.0) {
+                    a = m;
+                    fa = fm;
+                } else {
+                    b = m;
+                }
+            }
+            let zc = 0.5 * (a + b);
+            let seg = (zc - last_cross).max(0.0);
+            if prev_neg {
+                void_h += seg;
+                void_n += 1;
+            } else {
+                solid_h += seg;
+                solid_n += 1;
+            }
+            last_cross = zc;
+            prev_neg = neg;
+        }
+        prev_z = z;
+        prev_v = v;
+    }
+    let seg = (z_hi - last_cross).max(0.0);
+    if prev_neg {
+        void_h += seg;
+        void_n += 1;
+    } else {
+        solid_h += seg;
+        solid_n += 1;
+    }
+    (
+        circ * void_h,
+        2.0 * circ * void_n as f64,
+        void_n,
+        circ * solid_h,
+        2.0 * circ * solid_n as f64,
+        solid_n,
+    )
+}
+
 pub fn analyze_sdf_channel(
     doc: &Document,
     spec: &ChannelFlowSpec,
@@ -293,11 +380,13 @@ pub fn analyze_sdf_channel(
     }
 
     // Permute coordinates so slice_field's Z axis aligns with `spec.axis`.
+    let is_radial = spec.axis == ChannelAxis::R;
     let (u_ax, v_ax, s_ax) = match spec.axis {
         ChannelAxis::X => (1usize, 2usize, 0usize),
         ChannelAxis::Y => (2usize, 0usize, 1usize),
-        ChannelAxis::Z => (0usize, 1usize, 2usize),
+        ChannelAxis::Z | ChannelAxis::R => (0usize, 1usize, 2usize),
     };
+    let r_max = (b.hi[0].max(-b.lo[0]).powi(2) + b.hi[1].max(-b.lo[1]).powi(2)).sqrt();
     let lo_perm = [b.lo[u_ax], b.lo[v_ax], b.lo[s_ax]];
     let hi_perm = [b.hi[u_ax], b.hi[v_ax], b.hi[s_ax]];
 
@@ -305,7 +394,13 @@ pub fn analyze_sdf_channel(
     let span_v = (hi_perm[1] - lo_perm[1]).max(1e-3);
     let slice_h = spec
         .slice_h_mm
-        .unwrap_or_else(|| (span_u.max(span_v) / 72.0).clamp(0.05, 2.0))
+        .unwrap_or_else(|| {
+            if is_radial {
+                ((b.hi[2] - b.lo[2]) / 72.0).clamp(0.05, 2.0)
+            } else {
+                (span_u.max(span_v) / 72.0).clamp(0.05, 2.0)
+            }
+        })
         .max(1e-3);
 
     let (s0, s1) = if let Some([a, c]) = spec.span_mm {
@@ -313,6 +408,11 @@ pub fn analyze_sdf_channel(
             return Err("span_mm must satisfy s_end > s_start".into());
         }
         (a, c)
+    } else if is_radial {
+        if r_max <= 1e-6 {
+            return Err("model has zero radial extent about the z axis".into());
+        }
+        (0.02 * r_max, 0.98 * r_max)
     } else {
         let full = hi_perm[2] - lo_perm[2];
         if full <= 1e-6 {
@@ -341,38 +441,53 @@ pub fn analyze_sdf_channel(
     for k in 0..n_stations {
         let frac = k as f64 / (n_stations - 1) as f64;
         let s = s0 + frac * (s1 - s0);
-        let layer = slice_field(|uvs| expr::eval(&compiled, map_pt(uvs)).v, lo_perm, hi_perm, s, slice_h);
-
-        let mut void_area = 0.0f64;
-        let mut void_perim = 0.0f64;
-        let mut void_count = 0usize;
-        let mut solid_area = 0.0f64;
-        let mut solid_perim = 0.0f64;
-        let mut solid_count = 0usize;
-
-        for poly in &layer.polygons {
-            let sa = polygon_signed_area(poly);
-            let per = polygon_perimeter(poly);
-            if sa < -1e-9 {
-                void_area += -sa;
-                void_perim += per;
-                void_count += 1;
-            } else if sa > 1e-9 {
-                solid_area += sa;
-                solid_perim += per;
-                solid_count += 1;
+        let (cnt, area, perim) = if is_radial {
+            let (va, vp, vc, sa, sp, sc) =
+                radial_passage_areas(|p| expr::eval(&compiled, p).v, s, b.lo[2], b.hi[2], slice_h);
+            let use_void = match spec.passage_mode {
+                PassageMode::InteriorVoid => true,
+                PassageMode::SolidCore => false,
+                PassageMode::Auto => vc > 0,
+            };
+            if use_void {
+                (vc, va, vp)
+            } else {
+                (sc, sa, sp)
             }
-        }
-
-        let use_void = match spec.passage_mode {
-            PassageMode::InteriorVoid => true,
-            PassageMode::SolidCore => false,
-            PassageMode::Auto => spec.node_id.is_none() && void_count > 0,
-        };
-        let (cnt, area, perim) = if use_void {
-            (void_count, void_area, void_perim)
         } else {
-            (solid_count, solid_area, solid_perim)
+            let layer = slice_field(|uvs| expr::eval(&compiled, map_pt(uvs)).v, lo_perm, hi_perm, s, slice_h);
+
+            let mut void_area = 0.0f64;
+            let mut void_perim = 0.0f64;
+            let mut void_count = 0usize;
+            let mut solid_area = 0.0f64;
+            let mut solid_perim = 0.0f64;
+            let mut solid_count = 0usize;
+
+            for poly in &layer.polygons {
+                let sa = polygon_signed_area(poly);
+                let per = polygon_perimeter(poly);
+                if sa < -1e-9 {
+                    void_area += -sa;
+                    void_perim += per;
+                    void_count += 1;
+                } else if sa > 1e-9 {
+                    solid_area += sa;
+                    solid_perim += per;
+                    solid_count += 1;
+                }
+            }
+
+            let use_void = match spec.passage_mode {
+                PassageMode::InteriorVoid => true,
+                PassageMode::SolidCore => false,
+                PassageMode::Auto => spec.node_id.is_none() && void_count > 0,
+            };
+            if use_void {
+                (void_count, void_area, void_perim)
+            } else {
+                (solid_count, solid_area, solid_perim)
+            }
         };
 
         if area > 1e-6 && perim > 1e-6 {
@@ -496,6 +611,7 @@ pub fn bind_channel_bcs_to_region(
         ChannelAxis::X => SpatialCoord::X,
         ChannelAxis::Y => SpatialCoord::Y,
         ChannelAxis::Z => SpatialCoord::Z,
+        ChannelAxis::R => SpatialCoord::R,
     };
     let h_samples: Vec<(f64, f64)> = report
         .stations

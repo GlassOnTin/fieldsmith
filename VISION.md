@@ -89,7 +89,7 @@ Stéphane Popinet's Gerris and Basilisk codes:
 │   ├─ fieldsmith-api     versioned JSON request/response runner (sweeps)   │
 │   ├─ fieldsmith-mcp     stdio & HTTP MCP server + LAN peer discovery      │
 │   ├─ fieldsmith-worker  Noise-encrypted session/worker remote execution   │
-│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V71)        │
+│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V72)        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -174,7 +174,7 @@ Every feature or verification case (`V#`) added to the repository must satisfy f
 
 ## 5. Delivered foundation (`v0.1` – `v0.14`) and the strategic direction ahead (`v0.15` → `v1.0`)
 
-### 5.1 What is proven and shipping today (`V1` – `V71`)
+### 5.1 What is proven and shipping today (`V1` – `V72`)
 
 Across versions `v0.1` through `v0.14` ([`README.md`](README.md), [`docs/README.md`](docs/README.md),
 [`docs/verification/`](docs/verification/)), Fieldsmith has established:
@@ -256,15 +256,17 @@ focuses on five compounding pillars:
    (`resolve_coupled_doc`, `V71`) makes `fieldsmith solve <coupled.fsm>` project the pack state too,
    seeding design levers from the doc's `let`s so each static design point is preserved (T9
    `orifice_r` 3.2 vs builder nominal 2.6); plain and declarative `system`-block docs are byte-unchanged.
-2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`, `V63` §18 + `V69`):
+2. **3D SDF geometry feeding back into 1D/2D hydraulic and thermal residuals** (Shipped — `A23`/`T27`/`A26`, `V63` §18 + `V69` + `V72`):
    Cross-sectional flow area `A(z)`, wetted perimeter `P_w(z)`, hydraulic diameter
    `D_h(z) = 4 A(z) / P_w(z)`, and local TPMS relative density `ρ(z)` are extracted from the 3D SDF
    graph so editing a revolve profile or Gyroid grading in `1. Shape` / `4. Fill` immediately
    updates the 1D channel pressure-drop and Nusselt correlations, with two-way adjoint
    sensitivities; A23's `let r_throat` geometry lever is wired via a constraint sketch +
-   `sketchfeature revolve_cut`. *Remaining:* radial-axis (`r`) sections, exact AD through marching
-   squares (today locked-grid central FD), unifying `analyze_sdf_channel` with the `section`/fill
-   path, and a converged 3D-FEA-state↔1D fixed-point iteration.
+   `sketchfeature revolve_cut`. Radial-axis (`r`) sections ship the axisymmetric annular passage
+   model A(r)=2πr·b(r), D_h=2b (`A26`, `V72`) into both the declarative `section` path and
+   `analyze_sdf_channel`. *Remaining:* radial `fill_*` TPMS-core sections (planar-only today), exact
+   AD through marching squares (today locked-grid central FD), unifying `analyze_sdf_channel` with
+   the `section`/fill path, and a converged 3D-FEA-state↔1D fixed-point iteration.
 
 #### Pillar III — End-to-End 3D Adjoint Shape & Lattice-Grading Sensitivities (`dJ/d(let)`, `dJ/dρ_e`)
 

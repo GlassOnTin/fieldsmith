@@ -588,6 +588,7 @@ export const DEFAULT_FSM_PATHS: Record<string, string> = {
   A23: 'examples/analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm',
   A24: 'examples/analytic/A24-bayesian-map-coupon-and-thermal-calibration.fsm',
   A25: 'examples/analytic/A25-spurious-capillary-eddies-geometry-error.fsm',
+  A26: 'examples/analytic/A26-radial-annular-diffuser-sections.fsm',
 };
 
 export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
@@ -643,6 +644,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   A22: ['docs/verification/V36.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/porous_hx.rs'],
   A23: ['docs/verification/V4.md', 'docs/verification/V20.md', 'docs/verification/V63.md', 'docs/verification/V69.md', 'crates/fieldsmith-core/src/declarative_system.rs'],
   A24: ['docs/verification/V1.md', 'docs/verification/V20.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/calibrate.rs'],
+  A26: ['docs/verification/V72.md'],
 };
 
 export function getCategoryForSheet(sheet: Pick<TutorialSheet, 'id' | 'category'>): TutorialCategory {

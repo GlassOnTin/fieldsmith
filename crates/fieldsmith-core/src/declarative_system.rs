@@ -40,6 +40,11 @@ pub struct LockedSliceDomain {
     pub s_cap_lo: f64,
     pub s_cap_hi: f64,
     pub cap_inset: f64,
+    /// Radial (`axis=r`) section: stations are radii about the z axis and the transverse sampling
+    /// is the meridional line `(r,0,z)` over `[radial_z_lo, radial_z_hi]` (annular passage model).
+    pub radial: bool,
+    pub radial_z_lo: f64,
+    pub radial_z_hi: f64,
 }
 
 fn axis_perm(axis: DeclAxis) -> Result<(usize, usize, usize), String> {
@@ -114,7 +119,6 @@ pub fn lock_slice_domains(
     let mut out = Vec::with_capacity(spec.sections.len());
     for sec in &spec.sections {
         let eff_axis = sec.axis.unwrap_or(spec.axis);
-        let (u_ax, v_ax, s_ax) = axis_perm(eff_axis)?;
         let compiled_target = if let Some(ref nid) = sec.shape {
             expr::placed_shape(ref_doc, nid)
                 .ok_or_else(|| format!("section '{}' references missing shape '{nid}'", sec.name))?
@@ -128,6 +132,34 @@ pub fn lock_slice_domains(
                 sec.name
             ));
         }
+        if eff_axis == DeclAxis::R {
+            let r_max = (b.hi[0].max(-b.lo[0]).powi(2) + b.hi[1].max(-b.lo[1]).powi(2)).sqrt();
+            let z_span = (b.hi[2] - b.lo[2]).max(1e-3);
+            let slice_h = if let Some(h_explicit) = sec.h {
+                h_explicit.max(1e-3)
+            } else {
+                let h_auto = (z_span / 120.0).clamp(0.02, 1.0);
+                2.0f64.powf(h_auto.log2().floor()).max(1e-3)
+            };
+            let s_full = r_max.max(1e-6);
+            let cap_inset = (1e-4 * s_full).clamp(1e-5, 0.05);
+            out.push(LockedSliceDomain {
+                u_ax: 0,
+                v_ax: 1,
+                s_ax: 0,
+                lo_perm: [0.0, 0.0, b.lo[2]],
+                hi_perm: [r_max, 0.0, b.hi[2]],
+                slice_h,
+                s_cap_lo: 0.0,
+                s_cap_hi: r_max,
+                cap_inset,
+                radial: true,
+                radial_z_lo: b.lo[2],
+                radial_z_hi: b.hi[2],
+            });
+            continue;
+        }
+        let (u_ax, v_ax, s_ax) = axis_perm(eff_axis)?;
         let span_u = (b.hi[u_ax] - b.lo[u_ax]).max(1e-3);
         let span_v = (b.hi[v_ax] - b.lo[v_ax]).max(1e-3);
         let max_tv = span_u.max(span_v);
@@ -156,6 +188,9 @@ pub fn lock_slice_domains(
             s_cap_lo,
             s_cap_hi,
             cap_inset,
+            radial: false,
+            radial_z_lo: 0.0,
+            radial_z_hi: 0.0,
         });
     }
     Ok(out)
@@ -252,35 +287,69 @@ pub fn extract_system_section_grid(
             } else {
                 0.5 * (dom.s_cap_lo + dom.s_cap_hi)
             };
-            let layer = slice_field(
-                |uvs| expr::eval(&compiled_target, map_pt(uvs)).v,
-                dom.lo_perm,
-                dom.hi_perm,
-                s_eff,
-                dom.slice_h,
-            );
-
-            let mut void_area = 0.0f64;
-            let mut void_perim = 0.0f64;
-            let mut void_count = 0usize;
-            let mut outer_area = 0.0f64;
-            let mut outer_perim = 0.0f64;
-            let mut outer_count = 0usize;
-            for poly in &layer.polygons {
-                let sa = polygon_signed_area(poly);
-                let per = polygon_perimeter(poly);
-                if sa < -1e-9 {
-                    void_area += -sa;
-                    void_perim += per;
-                    void_count += 1;
-                } else if sa > 1e-9 {
-                    outer_area += sa;
-                    outer_perim += per;
-                    outer_count += 1;
+            let layer = if dom.radial {
+                None
+            } else {
+                Some(slice_field(
+                    |uvs| expr::eval(&compiled_target, map_pt(uvs)).v,
+                    dom.lo_perm,
+                    dom.hi_perm,
+                    s_eff,
+                    dom.slice_h,
+                ))
+            };
+            let (
+                void_area,
+                void_perim,
+                void_count,
+                outer_area,
+                outer_perim,
+                outer_count,
+                solid_net_area,
+                solid_net_perim,
+            ) = if dom.radial {
+                let (va, vp, vc, oa, op, oc) = crate::channel::radial_passage_areas(
+                    |p| expr::eval(&compiled_target, p).v,
+                    s_eff,
+                    dom.radial_z_lo,
+                    dom.radial_z_hi,
+                    dom.slice_h,
+                );
+                (va, vp, vc, oa, op, oc, oa, op)
+            } else {
+                let layer = layer.as_ref().unwrap();
+                let mut void_area = 0.0f64;
+                let mut void_perim = 0.0f64;
+                let mut void_count = 0usize;
+                let mut outer_area = 0.0f64;
+                let mut outer_perim = 0.0f64;
+                let mut outer_count = 0usize;
+                for poly in &layer.polygons {
+                    let sa = polygon_signed_area(poly);
+                    let per = polygon_perimeter(poly);
+                    if sa < -1e-9 {
+                        void_area += -sa;
+                        void_perim += per;
+                        void_count += 1;
+                    } else if sa > 1e-9 {
+                        outer_area += sa;
+                        outer_perim += per;
+                        outer_count += 1;
+                    }
                 }
-            }
-            let solid_net_area = (outer_area - void_area).max(0.0);
-            let solid_net_perim = outer_perim + void_perim;
+                let solid_net_area = (outer_area - void_area).max(0.0);
+                let solid_net_perim = outer_perim + void_perim;
+                (
+                    void_area,
+                    void_perim,
+                    void_count,
+                    outer_area,
+                    outer_perim,
+                    outer_count,
+                    solid_net_area,
+                    solid_net_perim,
+                )
+            };
 
             // Evaluate graded-TPMS porous core properties if requested by any section in this group.
             let (
@@ -293,6 +362,7 @@ pub fn extract_system_section_grid(
                 fill_beta_per_mm,
                 fill_awet_per_mm,
             ) = if needs_fill_core {
+                let layer = layer.as_ref().expect("fill core requires a planar section");
                 if let Some(ref fill_spec) = doc.fill {
                     let t_grade = if (s_span_hi - s_span_lo).abs() > 1e-9 {
                         ((s_raw - s_span_lo) / (s_span_hi - s_span_lo)).clamp(0.0, 1.0)
