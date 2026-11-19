@@ -10,29 +10,29 @@ an edit even though the app JS costs ~0.5 ms per frame — see the note below.
 | Mode | Check | Result | Detail |
 | :-- | :-- | :-- | :-- |
 | headless | cold load (compressed) ≤ 3 MB | pass | 3052 kB |
-| headless | edit → coarse ≤ 1500 ms | FAIL | 2080 ms |
-| headless | edit → refined ≤ 10000 ms | pass | 7787 ms |
-| headless | main-thread long tasks > 50 ms: none | FAIL | longtasks [[29,656],[2112,242],[7812,243]]; timer gaps [[27,659],[2111,244],[7811,245]] |
-| headless | presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens) | FAIL | 3.6 fps, frame-arrival p95 319.3 ms, render CPU med 0.28 ms |
-| headless | presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill) | FAIL | 1.6 fps, frame-arrival p95 799.7 ms, render CPU med 0.27 ms |
-| headless | export 3MF at h 0.1: mesh + write ≤ 15 s | FAIL | 19.9 s (mesh 17.9, write 2.0; click→meta 47 s incl. scan 19 s; 257.2 MB, 18535066 tris vs 18535066) |
-| headless | mesh doc import (box.glb fixture) ≤ 1 s | pass | 341 ms (file chooser → node in the document; weld + segment + voxelize in the worker) |
+| headless | edit → coarse ≤ 1500 ms | FAIL | 1839 ms |
+| headless | edit → refined ≤ 10000 ms | pass | 7963 ms |
+| headless | main-thread long tasks > 50 ms: none | FAIL | longtasks [[30,543],[1863,248],[7981,281]]; timer gaps [[27,546],[1859,252],[7979,283]] |
+| headless | presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens) | FAIL | 3.2 fps, frame-arrival p95 369.6 ms, render CPU med 0.28 ms |
+| headless | presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill) | FAIL | 1.4 fps, frame-arrival p95 959.3 ms, render CPU med 0.37 ms |
+| headless | export 3MF at h 0.1: mesh + write ≤ 15 s | FAIL | 19.9 s (mesh 17.7, write 2.3; click→meta 50 s incl. scan 22 s; 257.2 MB, 18535066 tris vs 18535066) |
+| headless | mesh doc import (box.glb fixture) ≤ 1 s | pass | 292 ms (file chooser → node in the document; weld + segment + voxelize in the worker) |
 | headless | mesh doc export 3MF at h 0.1: mesh + write ≤ 15 s | pass | 1.0 s (mesh 0.9, write 0.1; 9.5 MB, 950424 tris vs 950424) |
 | headed | cold load (compressed) ≤ 3 MB | pass | 3052 kB |
-| headed | edit → coarse ≤ 1500 ms | pass | 1351 ms |
-| headed | edit → refined ≤ 10000 ms | pass | 6723 ms |
+| headed | edit → coarse ≤ 1500 ms | pass | 1337 ms |
+| headed | edit → refined ≤ 10000 ms | pass | 7003 ms |
 | headed | main-thread long tasks > 50 ms: none | pass | none; no timer gaps |
-| headed | presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens) | pass | 59.5 fps, frame-arrival p95 17.4 ms, render CPU med 0.23 ms |
-| headed | presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill) | pass | 59.8 fps, frame-arrival p95 17.3 ms, render CPU med 0.24 ms |
-| headed | export 3MF at h 0.1: mesh + write ≤ 15 s | FAIL | 19.5 s (mesh 17.4, write 2.2; click→meta 46 s incl. scan 19 s; 257.2 MB, 18535066 tris vs 18535066) |
-| headed | mesh doc import (box.glb fixture) ≤ 1 s | pass | 339 ms (file chooser → node in the document; weld + segment + voxelize in the worker) |
-| headed | mesh doc export 3MF at h 0.1: mesh + write ≤ 15 s | pass | 1.2 s (mesh 1.1, write 0.2; 9.5 MB, 950424 tris vs 950424) |
-| native | sweep throughput (api verb, 5 points) ≥ 6/h | pass | 1844 points/hour (process wall 9.76 s, engine sums 9672 ms, 5/5 points met (rung 1,1,1,1,1)); engine fieldsmith 0.2.0 / fenics-rs 0.1.0 |
+| headed | presented preview ≥ 59 fps at 1080p (60 Hz vsync; fill lens) | pass | 59.8 fps, frame-arrival p95 17.4 ms, render CPU med 0.24 ms |
+| headed | presented preview ≥ 59 fps at 1080p, body at 35 % (see-through fill) | pass | 59.8 fps, frame-arrival p95 17.4 ms, render CPU med 0.26 ms |
+| headed | export 3MF at h 0.1: mesh + write ≤ 15 s | FAIL | 20.9 s (mesh 18.7, write 2.2; click→meta 47 s incl. scan 19 s; 257.2 MB, 18535066 tris vs 18535066) |
+| headed | mesh doc import (box.glb fixture) ≤ 1 s | pass | 262 ms (file chooser → node in the document; weld + segment + voxelize in the worker) |
+| headed | mesh doc export 3MF at h 0.1: mesh + write ≤ 15 s | pass | 1.0 s (mesh 0.9, write 0.1; 9.5 MB, 950424 tris vs 950424) |
+| native | sweep throughput (api verb, 5 points) ≥ 6/h | pass | 2609 points/hour (process wall 6.90 s, engine sums 6828 ms, 5/5 points met (rung 1,1,1,1,1)); engine fieldsmith 0.2.0 / fenics-rs 0.1.0 |
 
 - headless: wasm threaded (cross-origin isolated, pool of 32)
-- headless: setup solve 7853 ms; console errors 0
+- headless: setup solve 7528 ms; console errors 0
 - headed: wasm threaded (cross-origin isolated, pool of 32)
-- headed: setup solve 7263 ms; console errors 0
+- headed: setup solve 6747 ms; console errors 0
 
 Headless caveat, measured on the referee workstation (SwiftShader and ANGLE/Vulkan
 on an RTX 5090): headless Chromium reports one 123-236 ms long task per edit; a trace ties it to a
@@ -98,11 +98,18 @@ Wasm size pass (cold-load breach closed, target unchanged at 3 MB):
   so the release/F-Droid build stays byte-reproducible). coarse/refined/fps stay within budget.
 
 Tracked breach (target unchanged — named, not raised to mask it):
-- **export 3MF at h 0.1 ≤ 15 s.** mesh + write exceeds 15 s (see the export row). The mesh was
-  ~14.6 s before the size pass; the wasm-opt size pass trades ~14% mesher speed for size, and the
-  mesher was already ~28% slower than the 11.5 s of 2026-10-15 at near-max CPU frequency (not
-  thermal clamping). Pre-existing at V73 and V74-neutral (stash-isolated). A mesher-performance
-  pass is the tracked optimization (the next rung).
+- **export 3MF at h 0.1 ≤ 15 s.** mesh + write exceeds 15 s in the browser (see the export row).
+  Profiling (FIELDSMITH_ADAPTIVE_TRACE=1, native release adaptive_probe) shows the mesher
+  ALGORITHM is not the bottleneck: natively mesh + 3MF = 8.7 s (PASS, mesh 8.3 s + write 0.5 s).
+  The browser breach is wasm execution overhead — the same surface_adaptive runs ~1.76× slower
+  as wasm (8.3 → ~14.6 s mesh), and the wasm-opt -O3 size pass adds ~14% more (~16.6 s). Hot
+  phases (native, h 0.1): stitch 3.26 s (39%), refine field-eval 2.86 s (34%, the gyroid SDF per
+  corner), orient 1.94 s (23%) — all rayon-parallel, counting-sort buckets, no HashMap in the
+  hot loop. A bounded algorithmic pass (fx-hash the stitch chord registry instead of SipHash)
+  saved ~1% (stitch 6.18 → 6.10 s), mesh bit-identical; the hashing was not the cost. Closing
+  the browser gap needs ~22% algorithmic reduction to overcome the wasm overhead — substantial
+  mesher R&D (SIMD geometry / faster occupant lookup / lazy gradient), beyond bounded effort.
+  Pre-existing at V73, V74-neutral. The native export budget passes; the browser row stays red.
 
 ## Appendix: N100 Chrome empirical compute profile (M21)
 

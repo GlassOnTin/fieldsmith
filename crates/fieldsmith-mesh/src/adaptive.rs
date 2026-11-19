@@ -697,7 +697,7 @@ pub fn surface_adaptive<F: Fn(V3) -> Sample + Sync>(
         tris: &mut tris,
         n_recs,
         head_of: &head_of,
-        used_chords: HashSet::with_capacity(1 << 19),
+        used_chords: HashSet::with_capacity_and_hasher(1 << 19, BuildFx),
     };
     for (a_ix, rec) in recs.iter().enumerate() {
         let a_ix = a_ix as u32;
@@ -810,7 +810,7 @@ struct Stitch<'a> {
     /// second quad between the same two welded fan vertices triangulates along its crossings
     /// chord instead of drawing a second quad diagonal — four triangles on one edge, a
     /// non-manifold bowtie.
-    used_chords: HashSet<(u64, u64)>,
+    used_chords: HashSet<(u64, u64), BuildFx>,
 }
 
 /// Vertex id of edge slot `slot`'s crossing on record `ix`: the common one-sheet leaf
@@ -1650,21 +1650,19 @@ fn fx3(k: [u64; 3]) -> u64 {
     h
 }
 
-#[cfg(test)]
 /// fx-style hasher (rustc's): word-wise rotate-xor-multiply, no seed, hence deterministic
-/// hashing for the weld keys.
+/// hashing for the weld keys and the stitch's chord registry (integer keys, where SipHash's
+/// keyed rounds cost more than the probe). Membership semantics are unchanged — only insert
+/// is called, never iteration — so the mesh is bit-identical with the faster hasher.
 #[derive(Default, Clone, Copy)]
 struct BuildFx;
-#[cfg(test)]
 impl std::hash::BuildHasher for BuildFx {
     type Hasher = FxHasher;
     fn build_hasher(&self) -> FxHasher {
         FxHasher(0)
     }
 }
-#[cfg(test)]
 struct FxHasher(u64);
-#[cfg(test)]
 impl std::hash::Hasher for FxHasher {
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
