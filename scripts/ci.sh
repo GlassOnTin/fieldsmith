@@ -47,6 +47,7 @@ step 'V7 graded beam (heavy, release)' cargo test -p fieldsmith-verify --release
 step 'V14 STEP chord ladder (heavy, release)' cargo test -p fieldsmith-verify --release --test v14_step -- --ignored --nocapture
 step 'V75 exokey clamp cross-val (heavy, 16G cgroup cap)' systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -- cargo test -p fieldsmith-verify --test v75_exokey_fr4_clamp_crossval -- --ignored --nocapture
 step 'V77 exokey doc 4.2 clamp re-check (heavy, 16G cgroup cap)' systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -- cargo test -p fieldsmith-verify --test v77_exokey_doc4p2_clamp_recheck -- --ignored --nocapture
+step 'V78 exokey clamp Al vs G10 trade (16G cgroup cap)' systemd-run --user --scope -p MemoryMax=16G -p MemorySwapMax=0 -- cargo test -p fieldsmith-verify --test v78_exokey_clamp_aluminium_trade -- --ignored --nocapture
 echo
 if [ "$fail" = 0 ]; then echo 'CI: PASS'; else echo 'CI: FAIL'; fi
 exit "$fail"
