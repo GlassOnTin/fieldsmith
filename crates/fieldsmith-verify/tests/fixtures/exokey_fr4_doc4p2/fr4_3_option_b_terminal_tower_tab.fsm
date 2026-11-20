@@ -1,0 +1,42 @@
+fieldsmith 1
+# ExoKey -> Fieldsmith Re-Validation 3 (§4.4 Option-B Svalboard Tower Adapter Tab):
+# 26.0 x 10.0 x 2.00 mm R5.0 stadium G10 tab:
+#   - Proximal YA-0562 stud hole (dia 3.20 mm) + 5.60x5.60x1.00 mm M3 nut pocket at X = -8.00 mm
+#   - Distal 3.20 x 10.00 mm closed oval M3 tower slot centered at X = +3.00 mm (3.40 mm side rails)
+# ExoKey reference (fr4_fem.py::evaluate_terminal_tab, 10 N at 12 mm lever = 120 N*mm):
+#   - Flatwise 10 N plunge: 43.68 MPa (SF = 7.90x vs 345 MPa)
+#   - Edgewise 10 N lateral: 6.14 MPa (SF = 56.2x vs 345 MPa)
+name "Svalboard §4.4 Option-B Terminal Tower Tab (10 N Cluster Grab)"
+custommaterial fr4_nema name="NEMA LI-1 Grade FR-4 / G10 (CW min)" e=21000 nu=0.14 yield=345 density=1.85 wall=0.40 yield_z=35.0 shear_z=38.0 source="NEMA LI-1 / MIL-I-24768/27 Grade FR-4"
+custommaterial cf_tube_5x3 name="Roll-Wrapped 5.0x3.0mm Carbon Tube" e=110000 nu=0.25 yield=900 density=1.55 wall=1.00 source="§4.3 Roll-wrapped 5x3mm hollow carbon tube"
+custommaterial al_ferrule name="6061-T6 End Ferrule (6.0x5.05x4.0mm)" e=68900 nu=0.33 yield=276 density=2.70 wall=0.45 source="§4.3 Reinforcing ferrule"
+custommaterial steel_hw name="YA-0562 Ball Stud & M3 Square-Nut Hardware" e=200000 nu=0.30 yield=800 density=7.85 wall=0.80 source="Yeah Racing YA-0562 / DIN 562 M3"
+
+material fr4_nema
+
+box tab_bar size=(16.00, 10.00, 2.00) at=(0, 0, 1.00)
+cylinder end_l r=5.00 h=2.00 at=(-8.00, 0, 1.00)
+cylinder end_r r=5.00 h=2.00 at=(8.00, 0, 1.00)
+
+box nut_pock size=(5.60, 5.60, 1.20) at=(-8.00, 0, 1.60) subtract
+cylinder db_pp r=1.00 h=1.20 at=(-5.58, 2.42, 1.60) subtract
+cylinder db_pn r=1.00 h=1.20 at=(-5.58, -2.42, 1.60) subtract
+cylinder db_np r=1.00 h=1.20 at=(-10.42, 2.42, 1.60) subtract
+cylinder db_nn r=1.00 h=1.20 at=(-10.42, -2.42, 1.60) subtract
+cylinder stud_hole r=1.60 h=6.00 at=(-8.00, 0, 1.00) subtract
+
+box slot_mid size=(6.80, 3.20, 6.00) at=(3.00, 0, 1.00) subtract
+cylinder slot_l r=1.60 h=6.00 at=(-0.40, 0, 1.00) subtract
+cylinder slot_r r=1.60 h=6.00 at=(6.40, 0, 1.00) subtract
+
+box stud_nut size=(5.46, 5.46, 1.80) at=(-8.00, 0, 1.90)
+material steel_hw on stud_nut
+
+region stud_anchor = stud_nut.pz + stud_hole.side
+region tower_mount = end_r.side
+
+support fix_stud stud_anchor fixed=xyz
+load c1_plunge10 tower_mount force=(0, 0, -10.00) case="1. Tower 10N Flatwise Plunge"
+load c2_lateral10 tower_mount force=(0, -10.00, 0) case="2. Tower 10N Edgewise Lateral"
+
+solve build=(0, 0)

@@ -1,0 +1,50 @@
+fieldsmith 1
+# ExoKey -> Fieldsmith Re-Validation 1B (§4.2 High-Articulation 18.0 mm Nut Plate M3 Preload):
+# Geometry: 28.0 x 10.0 x 2.00 mm G10 stadium dogbone (sockets at X = +-9.00 mm).
+# Evaluates both the 18mm SF=2.0 preload (128.01 N, 0.077 N*m) and the 14mm preload (184.90 N).
+name "Svalboard §4.2 Clamp 1B — 18mm Nut Plate M3 Preload (128.0 N & 184.9 N)"
+custommaterial fr4_nema name="NEMA LI-1 Grade FR-4 / G10 (CW min)" e=21000 nu=0.14 yield=345 density=1.85 wall=0.40 yield_z=35.0 shear_z=38.0 source="NEMA LI-1 / MIL-I-24768/27 Grade FR-4"
+custommaterial cf_tube_5x3 name="Roll-Wrapped 5.0x3.0mm Carbon Tube" e=110000 nu=0.25 yield=900 density=1.55 wall=1.00 source="§4.3 Roll-wrapped 5x3mm hollow carbon tube"
+custommaterial al_ferrule name="6061-T6 End Ferrule (6.0x5.05x4.0mm)" e=68900 nu=0.33 yield=276 density=2.70 wall=0.45 source="§4.3 Reinforcing ferrule"
+custommaterial steel_hw name="YA-0562 Ball Stud & M3 Square-Nut Hardware" e=200000 nu=0.30 yield=800 density=7.85 wall=0.80 source="Yeah Racing YA-0562 / DIN 562 M3"
+
+material fr4_nema
+
+box body_bar size=(18.00, 10.00, 2.00) at=(0, 0, 1.00)
+cylinder end_l r=5.00 h=2.00 at=(-9.00, 0, 1.00)
+cylinder end_r r=5.00 h=2.00 at=(9.00, 0, 1.00)
+
+box nut_pock size=(5.60, 5.60, 1.20) at=(0, 0, 1.60) subtract
+cylinder db_pp r=1.00 h=1.20 at=(2.42, 2.42, 1.60) subtract
+cylinder db_pn r=1.00 h=1.20 at=(2.42, -2.42, 1.60) subtract
+cylinder db_np r=1.00 h=1.20 at=(-2.42, 2.42, 1.60) subtract
+cylinder db_nn r=1.00 h=1.20 at=(-2.42, -2.42, 1.60) subtract
+
+cylinder m3_hole r=1.60 h=6.00 at=(0, 0, 1.00) subtract
+cylinder sock_l r=1.80 h=6.00 at=(-9.00, 0, 1.00) subtract
+cylinder sock_r r=1.80 h=6.00 at=(9.00, 0, 1.00) subtract
+
+sphere ball_l r=2.40 at=(-9.00, 0, -1.49)
+material steel_hw on ball_l
+cylinder post_l r=1.80 h=2.00 at=(-9.00, 0, -3.20)
+material steel_hw on post_l
+
+sphere ball_r r=2.40 at=(9.00, 0, -1.49)
+material steel_hw on ball_r
+cylinder post_r r=1.80 h=2.00 at=(9.00, 0, -3.20)
+material steel_hw on post_r
+
+box sq_nut size=(5.46, 5.46, 1.80) at=(0, 0, 1.90)
+material steel_hw on sq_nut
+cylinder nut_bore r=1.50 h=4.00 at=(0, 0, 1.90) subtract
+
+region ball_base_l = post_l.bottom
+region ball_base_r = post_r.bottom
+region nut_face = sq_nut.pz
+
+support fulcrum_l ball_base_l fixed=xyz
+support fulcrum_r ball_base_r fixed=yz
+load m3_pinch_18 nut_face force=(0, 0, -128.01) case="1. 18mm SF=2.0 Preload (128.0 N)"
+load m3_pinch_14 nut_face force=(0, 0, -184.90) case="2. Over-Torque at 14mm Preload (184.9 N)"
+
+solve build=(0, 0)

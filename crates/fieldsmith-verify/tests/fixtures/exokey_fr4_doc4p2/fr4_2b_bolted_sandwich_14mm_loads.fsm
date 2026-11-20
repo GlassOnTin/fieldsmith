@@ -1,0 +1,74 @@
+fieldsmith 1
+# ExoKey -> Fieldsmith Re-Validation 2B (Coupled §4.2 Driven + Square-Nut Sandwich + 5x3mm CF):
+# Exact physical assembly:
+#   - Top Driven Plate: 24.0 x 10.0 x 2.00 mm, Z in [+1.50, +3.50] mm (3.60 sockets, 3.20 M3)
+#   - Bottom Nut Plate: 24.0 x 10.0 x 2.00 mm, Z in [-3.50, -1.50] mm (+5.60x5.60x1.00 nut pocket)
+#   - Clamped Inter-Plate Gap: 3.00 mm across two YA-0562 dia 4.80 mm steel balls at (+-7.00, 0, 0)
+#   - Center M3 x 10 mm steel screw + M3 washer + captive 5.46 x 5.46 x 1.80 mm M3 square nut
+#   - Distal 5.0 mm OD x 3.0 mm ID hollow roll-wrapped carbon tube + 6.0x5.05x4.0 mm Al ferrule
+name "Svalboard §4.2 Clamp 2B — Coupled Driven+Nut Sandwich & 5x3mm Carbon Tube"
+custommaterial fr4_nema name="NEMA LI-1 Grade FR-4 / G10 (CW min)" e=21000 nu=0.14 yield=345 density=1.85 wall=0.40 yield_z=35.0 shear_z=38.0 source="NEMA LI-1 / MIL-I-24768/27 Grade FR-4"
+custommaterial cf_tube_5x3 name="Roll-Wrapped 5.0x3.0mm Carbon Tube" e=110000 nu=0.25 yield=900 density=1.55 wall=1.00 source="§4.3 Roll-wrapped 5x3mm hollow carbon tube"
+custommaterial al_ferrule name="6061-T6 End Ferrule (6.0x5.05x4.0mm)" e=68900 nu=0.33 yield=276 density=2.70 wall=0.45 source="§4.3 Reinforcing ferrule"
+custommaterial steel_hw name="YA-0562 Ball Stud & M3 Square-Nut Hardware" e=200000 nu=0.30 yield=800 density=7.85 wall=0.80 source="Yeah Racing YA-0562 / DIN 562 M3"
+
+material fr4_nema
+
+# Top Driven Plate: Z in [+1.50, +3.50] mm
+box top_bar size=(14.00, 10.00, 2.00) at=(0, 0, 2.50)
+cylinder top_l r=5.00 h=2.00 at=(-7.00, 0, 2.50)
+cylinder top_r r=5.00 h=2.00 at=(7.00, 0, 2.50)
+
+# Bottom Nut Plate: Z in [-3.50, -1.50] mm
+box bot_bar size=(14.00, 10.00, 2.00) at=(0, 0, -2.50)
+cylinder bot_l r=5.00 h=2.00 at=(-7.00, 0, -2.50)
+cylinder bot_r r=5.00 h=2.00 at=(7.00, 0, -2.50)
+
+# Subtract 5.60 x 5.60 x 1.00 mm square-nut pocket on outer face of Bottom Nut Plate (Z in [-3.50, -2.50])
+box nut_pock size=(5.60, 5.60, 1.20) at=(0, 0, -3.10) subtract
+cylinder db_pp r=1.00 h=1.20 at=(2.42, 2.42, -3.10) subtract
+cylinder db_pn r=1.00 h=1.20 at=(2.42, -2.42, -3.10) subtract
+cylinder db_np r=1.00 h=1.20 at=(-2.42, 2.42, -3.10) subtract
+cylinder db_nn r=1.00 h=1.20 at=(-2.42, -2.42, -3.10) subtract
+
+# Subtract dia 3.60 mm socket through-holes & dia 3.20 mm M3 center hole through both G10 plates
+cylinder sock_l r=1.80 h=9.00 at=(-7.00, 0, 0) subtract
+cylinder sock_r r=1.80 h=9.00 at=(7.00, 0, 0) subtract
+cylinder m3_clear r=1.60 h=9.00 at=(0, 0, 0) subtract
+
+# Center M3x10 steel screw + top M3 washer + bottom captive M3 square nut
+cylinder m3_shank r=1.50 h=8.60 at=(0, 0, 0)
+material steel_hw on m3_shank
+cylinder m3_washer r=3.00 h=0.60 at=(0, 0, 3.80)
+material steel_hw on m3_washer
+box m3_sq_nut size=(5.46, 5.46, 1.80) at=(0, 0, -3.40)
+material steel_hw on m3_sq_nut
+
+# Proximal & Distal YA-0562 dia 4.80 mm steel balls + 6.0x5.05x4.0mm ferrule + 5.0x3.0mm CF link
+sphere ball_a r=2.40 at=(-7.00, 0, 0)
+material steel_hw on ball_a
+cylinder root_stud_a r=1.80 h=8.60 at=(-7.00, 0, 0)
+material steel_hw on root_stud_a
+
+sphere ball_b r=2.40 at=(7.00, 0, 0)
+material steel_hw on ball_b
+cylinder stud_shank_b r=1.50 h=6.50 at=(10.25, 0, 0) rotate=(0, 90, 0)
+material steel_hw on stud_shank_b
+cylinder ferrule_b r=3.00 h=4.00 at=(12.50, 0, 0) rotate=(0, 90, 0)
+material al_ferrule on ferrule_b
+cylinder cf_link r=2.50 h=31.50 at=(26.25, 0, 0) rotate=(0, 90, 0)
+material cf_tube_5x3 on cf_link
+cylinder cf_hollow r=1.50 h=27.50 at=(28.25, 0, 0) rotate=(0, 90, 0) subtract
+cylinder tip_cap r=2.50 h=1.50 at=(42.00, 0, 0) rotate=(0, 90, 0)
+material steel_hw on tip_cap
+
+region anchor_root = root_stud_a.top + root_stud_a.bottom
+region load_tip = tip_cap.top
+
+support fix_root anchor_root fixed=xyz
+load c1_snag2 load_tip force=(0, -0.0799, -1.5733) case="1. Snag 2N (M=66.2 Nmm)"
+load c2_bash3 load_tip force=(0, -4.8602, -0.0000) case="2. Lateral Bash 3N (M=204.1 Nmm)"
+load c3_slip load_tip force=(0, 0, -7.6586) case="3. Slip Torque Fuse (321.7 Nmm)"
+load c4_h10 load_tip force=(0, 0, -27.5507) case="4. Non-Slip 10N Bound (1157.1 Nmm)"
+
+solve build=(0, 0)

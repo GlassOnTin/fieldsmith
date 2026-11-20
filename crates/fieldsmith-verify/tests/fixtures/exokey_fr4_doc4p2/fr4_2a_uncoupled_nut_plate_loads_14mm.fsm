@@ -1,0 +1,55 @@
+fieldsmith 1
+# ExoKey -> Fieldsmith Re-Validation 2A (Uncoupled §4.2 Nut Plate + 5x3mm Carbon Link):
+# Tests the conservative uncoupled lower-bound share (44.3% on Nut Plate, 55.7% on Driven
+# Plate by parallel curvature compatibility) for external operational, bash, slip-limit, and
+# non-slip 10 N abuse moments delivered via a 5.0x3.0 mm hollow carbon tube:
+#   - Case 1 (2N Little Snag, M=66.2 N*mm): ExoKey notched = 17.79 MPa
+#   - Case 2 (3N Lateral Bash, M=204.1 N*mm): ExoKey notched = 29.48 MPa
+#   - Case 3 (Ball Slip Fuse Limit, M=321.7 N*mm): Joint slips safely before overload
+#   - Case 4 (10N Non-Slip Theoretical Bound, M=1157.1 N*mm): ExoKey = 308.51 MPa
+name "Svalboard §4.2 Clamp 2A — Uncoupled 14mm Nut Plate External Cases"
+custommaterial fr4_nema name="NEMA LI-1 Grade FR-4 / G10 (CW min)" e=21000 nu=0.14 yield=345 density=1.85 wall=0.40 yield_z=35.0 shear_z=38.0 source="NEMA LI-1 / MIL-I-24768/27 Grade FR-4"
+custommaterial cf_tube_5x3 name="Roll-Wrapped 5.0x3.0mm Carbon Tube" e=110000 nu=0.25 yield=900 density=1.55 wall=1.00 source="§4.3 Roll-wrapped 5x3mm hollow carbon tube"
+custommaterial al_ferrule name="6061-T6 End Ferrule (6.0x5.05x4.0mm)" e=68900 nu=0.33 yield=276 density=2.70 wall=0.45 source="§4.3 Reinforcing ferrule"
+custommaterial steel_hw name="YA-0562 Ball Stud & M3 Square-Nut Hardware" e=200000 nu=0.30 yield=800 density=7.85 wall=0.80 source="Yeah Racing YA-0562 / DIN 562 M3"
+
+material fr4_nema
+
+box body_bar size=(14.00, 10.00, 2.00) at=(0, 0, 1.00)
+cylinder end_l r=5.00 h=2.00 at=(-7.00, 0, 1.00)
+cylinder end_r r=5.00 h=2.00 at=(7.00, 0, 1.00)
+
+box nut_pock size=(5.60, 5.60, 1.20) at=(0, 0, 1.60) subtract
+cylinder db_pp r=1.00 h=1.20 at=(2.42, 2.42, 1.60) subtract
+cylinder db_pn r=1.00 h=1.20 at=(2.42, -2.42, 1.60) subtract
+cylinder db_np r=1.00 h=1.20 at=(-2.42, 2.42, 1.60) subtract
+cylinder db_nn r=1.00 h=1.20 at=(-2.42, -2.42, 1.60) subtract
+
+cylinder m3_hole r=1.60 h=6.00 at=(0, 0, 1.00) subtract
+cylinder sock_l r=1.80 h=6.00 at=(-7.00, 0, 1.00) subtract
+cylinder sock_r r=1.80 h=6.00 at=(7.00, 0, 1.00) subtract
+
+# Proximal & Distal YA-0562 steel balls + 5.0x3.0 mm hollow carbon tube out to X = +42.00 mm
+sphere ball_l r=2.40 at=(-7.00, 0, -1.49)
+material steel_hw on ball_l
+cylinder post_l r=1.80 h=2.80 at=(-7.00, 0, -2.90)
+material steel_hw on post_l
+
+sphere ball_r r=2.40 at=(7.00, 0, -1.49)
+material steel_hw on ball_r
+cylinder cf_outer r=2.50 h=35.00 at=(24.50, 0, 0.20) rotate=(0, 90, 0)
+material cf_tube_5x3 on cf_outer
+cylinder cf_bore r=1.50 h=30.00 at=(27.00, 0, 0.20) rotate=(0, 90, 0) subtract
+cylinder tip_cap r=2.50 h=1.50 at=(42.00, 0, 0.20) rotate=(0, 90, 0)
+material steel_hw on tip_cap
+
+region prox_seat = post_l.bottom
+region load_tip = tip_cap.top
+
+support fix_prox prox_seat fixed=xyz
+load c1_snag2 load_tip force=(0, -0.0354, -0.6969) case="1. Snag 2N (M=66.2 Nmm)"
+load c2_bash3 load_tip force=(0, -2.1528, -0.0000) case="2. Lateral Bash 3N (M=204.1 Nmm)"
+load c3_slip load_tip force=(0, 0, -3.3924) case="3. Slip Torque Fuse (321.7 Nmm)"
+load c4_h10 load_tip force=(0, 0, -12.2037) case="4. Non-Slip 10N Bound (1157.1 Nmm)"
+
+solve build=(0, 0)
