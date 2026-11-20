@@ -1,0 +1,16 @@
+fieldsmith 1
+# @title: CNC Machine Twin — exokey §4.2 G10 clamp on Ian's home-made Duet
+# @subtitle: Machine digital twin + deflection pre-compensation (compliance map, modes, residual)
+# @verification_refs: V81
+# @verification_status: pending
+#
+# Open in the browser workbench (deep link ?machine-twin=exokey-clamp) for the visual compliance
+# map / deflection field / residual viz, or solve headlessly:
+#   fieldsmith machine examples/machine-twin/exokey-clamp.fsm --out compensated.gcode
+#
+# The machine plant is Ian's as-built Duet (epoxy-granite steel-box Y beams, 4080 Al X bridge);
+# the toolpath is the exokey §4.2 G10 double-ball clamp Op-1 (bundled fixture). The model is
+# reduced-order beam-section + lumped joints (V80); compensation is model-accuracy-limited
+# simulation. Real thermistors / tap-test FRF are Tier 4 (Ian's hardware).
+name "Machine Twin — exokey clamp on Duet"
+machine preset=duet_home_made gcode="crates/fieldsmith-verify/examples/fixtures/exokey_clamp_op1.gcode" model_error=0.15 map_n=41

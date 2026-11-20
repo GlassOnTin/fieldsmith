@@ -35,6 +35,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="fieldsmith" android:host="machine-twin" />
             </intent-filter>
+            <!-- https app-link: https://fieldsmith.app/machine-twin/<preset>. autoVerify requires
+                 hosting /.well-known/assetlinks.json on the production domain (deferred — needs
+                 domain ownership); until then the link opens via the chooser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="fieldsmith.app" android:pathPrefix="/machine-twin" />
+            </intent-filter>
         </activity>
     </application>
 

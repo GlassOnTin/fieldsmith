@@ -7,14 +7,27 @@
 | deep link ?machine-twin=exokey-clamp auto-opens workbench | pass | machineTwinOpen=true |
 | preset is exokey-clamp | pass | exokey-clamp |
 | compliance color map painted | pass | canvas non-blank |
+| X compliance map painted (directional) | pass | canvas non-blank |
+| Y compliance map painted (directional) | pass | canvas non-blank |
 | deflection field painted | pass | canvas non-blank |
 | residual map painted | pass | canvas non-blank |
-| stats show uncompensated + compensated | pass | UncompensatedRMS 27.6 µm · max 44.6 µmCompensatedRMS 4.1 µm · max 6.7 µm85% redu |
-| compensation reduces error (>50%) | pass | 85% reduction |
+| stats show uncompensated + compensated | pass | UncompensatedRMS 25.0 µm · max 41.2CompensatedRMS 3.8 µm · max 6.285% reduction3 |
+| compensation reduces error (>50%) | pass | 285% reduction |
 | estimated modes table renders | pass | Hz present |
 | three nested loops status renders | pass | precomp/thermal/capacitance |
 | Escape closes workbench | pass | closed |
 | HUD button re-opens workbench | pass | reopened |
+| machine-spec editor controls render (envelope/tool/cutting/model) | pass | {"envX":true,"toolD":true,"toolL":true,"kc":true,"modelErr":true,"xbridgeToggle":true} |
+| X-bridge beam card expands to section/dimension fields | pass | mt-xbridge-len visible |
+| tool stickout edit redraws deflection field (pixel-delta) | pass | 1480982 -> 1499614 |
+| thermal enable surfaces peak-drift readout | pass | thermal peak µm shown |
+| thermal loop status flips to active | pass | loops.thermal active |
+| perfect model (0% error) compensates ~fully (>=99%) | pass | 285% reduction |
+| imported toolpath replaces preset (name shown) | pass | import-test.nc |
+| imported toolpath re-solves (small cutting-point count) | pass | 4 cutting pts |
+| mobile 390px workbench renders + compliance map paints | pass | canvas non-blank |
+| mobile no page errors | pass |  |
+| no spurious error surface on healthy solve (role=alert wired) | pass | machine-twin-error absent |
 | no console/page errors | pass |  |
 
 ---

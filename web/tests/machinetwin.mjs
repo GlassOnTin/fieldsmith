@@ -7,6 +7,26 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+/** In-page: a checksum of a canvas's opaque RGB pixels (the machine viz paints fillRect, no
+ * alpha). Two different field renders give different sums — the pixel-delta idiom for the
+ * control cells (getImageData, not the WebGL stash/diffCaps). */
+async function canvasSig(page, testid) {
+  return page.evaluate((sel) => {
+    const c = document.querySelector(`[data-testid="${sel}"]`);
+    if (!c) return -1;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+    return sum;
+  }, testid);
+}
+
+/** Drive a NumberInput (commit-on-blur): fill then Enter commits + blurs -> re-solve. */
+async function setNum(page, testid, value) {
+  await page.fill(`[data-testid="${testid}"]`, String(value));
+  await page.press(`[data-testid="${testid}"]`, 'Enter');
+}
+
 export async function machinetwinTest(browser, url, { docsDir }) {
   const errors = [];
   const checks = [];
@@ -29,6 +49,8 @@ export async function machinetwinTest(browser, url, { docsDir }) {
       const q = (s) => document.querySelector(s);
       const stats = q('[data-testid="machine-twin-stats"]')?.textContent || '';
       const compliance = q('[data-testid="machine-twin-compliance-map"]');
+      const complianceX = q('[data-testid="machine-twin-compliance-map-x"]');
+      const complianceY = q('[data-testid="machine-twin-compliance-map-y"]');
       const defl = q('[data-testid="machine-twin-deflection-field"]');
       const resid = q('[data-testid="machine-twin-residual-map"]');
       // canvas has non-blank pixels?
@@ -43,6 +65,8 @@ export async function machinetwinTest(browser, url, { docsDir }) {
       return {
         stats,
         compliancePainted: painted(compliance),
+        complianceXPainted: painted(complianceX),
+        complianceYPainted: painted(complianceY),
         deflPainted: painted(defl),
         residPainted: painted(resid),
         preset: window.fieldsmith.ui.machineTwinPreset,
@@ -50,6 +74,8 @@ export async function machinetwinTest(browser, url, { docsDir }) {
     });
     check('preset is exokey-clamp', viz.preset === 'exokey-clamp', viz.preset);
     check('compliance color map painted', viz.compliancePainted, 'canvas non-blank');
+    check('X compliance map painted (directional)', viz.complianceXPainted, 'canvas non-blank');
+    check('Y compliance map painted (directional)', viz.complianceYPainted, 'canvas non-blank');
     check('deflection field painted', viz.deflPainted, 'canvas non-blank');
     check('residual map painted', viz.residPainted, 'canvas non-blank');
     check('stats show uncompensated + compensated', /Uncompensated/.test(viz.stats) && /Compensated/.test(viz.stats), viz.stats.slice(0, 80));
@@ -75,6 +101,112 @@ export async function machinetwinTest(browser, url, { docsDir }) {
     await page.click('[data-testid="hud-open-machine-twin"]');
     await page.waitForSelector('[data-testid="machine-twin-workbench-modal"]', { timeout: 30000 });
     check('HUD button re-opens workbench', await page.evaluate(() => !!window.fieldsmith.ui.machineTwinOpen), 'reopened');
+    // The re-open re-runs the preset effect (async toolpath load) — wait for results to settle.
+    await page.waitForSelector('[data-testid="machine-twin-stats"]', { timeout: 120000 });
+
+    // ---- E. full machine-spec editor is present + editable; an edit redraws the viz -----
+    const editorPresent = await page.evaluate(() => {
+      const q = (s) => !!document.querySelector(s);
+      return {
+        envX: q('[data-testid="mt-env-x"]'),
+        toolD: q('[data-testid="mt-tool-d"]'),
+        toolL: q('[data-testid="mt-tool-l"]'),
+        kc: q('[data-testid="mt-kc"]'),
+        modelErr: q('[data-testid="mt-model-error"]'),
+        xbridgeToggle: q('[data-testid="mt-xbridge-toggle"]'),
+      };
+    });
+    check('machine-spec editor controls render (envelope/tool/cutting/model)',
+      editorPresent.envX && editorPresent.toolD && editorPresent.toolL && editorPresent.kc && editorPresent.modelErr,
+      JSON.stringify(editorPresent));
+    await page.click('[data-testid="mt-xbridge-toggle"]');
+    const beamExpanded = await page.evaluate(() => !!document.querySelector('[data-testid="mt-xbridge-len"]'));
+    check('X-bridge beam card expands to section/dimension fields', beamExpanded, 'mt-xbridge-len visible');
+    // Pixel-delta: lengthening the tool stickout (10 -> 40 mm) raises tool deflection (~L^3),
+    // so the deflection field must repaint with a different pixel signature.
+    const deflBefore = await canvasSig(page, 'machine-twin-deflection-field');
+    await setNum(page, 'mt-tool-l', 40);
+    await page.waitForFunction((b) => {
+      const c = document.querySelector('[data-testid="machine-twin-deflection-field"]');
+      if (!c) return false;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+      return s !== b;
+    }, deflBefore, { timeout: 30000 });
+    const deflAfter = await canvasSig(page, 'machine-twin-deflection-field');
+    check('tool stickout edit redraws deflection field (pixel-delta)', deflAfter !== deflBefore && deflAfter > 0, `${deflBefore} -> ${deflAfter}`);
+    await setNum(page, 'mt-tool-l', 10); // restore
+
+    // ---- F. thermal loop: enabling thermistors activates drift + the thermal readout -----
+    await page.click('[data-testid="mt-thermal-enable"]');
+    await page.waitForFunction(() => /peak/.test(document.querySelector('[data-testid="machine-twin-stats"]')?.textContent || ''), null, { timeout: 30000 });
+    const thermalOn = await page.evaluate(() => {
+      const stats = document.querySelector('[data-testid="machine-twin-stats"]')?.textContent || '';
+      const modal = document.querySelector('[data-testid="machine-twin-workbench-modal"]')?.textContent || '';
+      return { peak: /peak\s+[\d.]+\s+µm/.test(stats), active: /Thermal:\s*active/.test(modal) };
+    });
+    check('thermal enable surfaces peak-drift readout', thermalOn.peak, 'thermal peak µm shown');
+    check('thermal loop status flips to active', thermalOn.active, 'loops.thermal active');
+
+    // ---- G. extreme bound: a perfect model (0% calibration error) fully compensates ------
+    await setNum(page, 'mt-model-error', 0);
+    await page.waitForFunction(() => {
+      const m = (document.querySelector('[data-testid="machine-twin-stats"]')?.textContent || '').match(/(\d+)% reduction/);
+      return m && parseInt(m[1], 10) >= 99;
+    }, null, { timeout: 30000 });
+    const perfectReduction = await page.evaluate(() => {
+      const m = (document.querySelector('[data-testid="machine-twin-stats"]')?.textContent || '').match(/(\d+)% reduction/);
+      return m ? parseInt(m[1], 10) : 0;
+    });
+    check('perfect model (0% error) compensates ~fully (>=99%)', perfectReduction >= 99, `${perfectReduction}% reduction`);
+    await setNum(page, 'mt-model-error', 15); // restore
+
+    // ---- H. toolpath import: a user G-code file replaces the preset and re-solves --------
+    const importedGcode = 'G21\nG90\nG0 X100 Y100 Z5 F2200\nG1 Z-1 F110\nG1 X200 Y100 Z-1 F420\nG1 X200 Y200 Z-1 F420\nG1 X100 Y100 Z-1 F420\n';
+    await page.setInputFiles('[data-testid="machine-twin-file-input"]', {
+      name: 'import-test.nc', mimeType: 'text/plain', buffer: Buffer.from(importedGcode),
+    });
+    // Wait for the re-solve to land (the name updates a commit before the post-paint solve
+    // effect recomputes the stats), so poll the cutting-point count, not just the name.
+    await page.waitForFunction(() => {
+      const t = document.querySelector('[data-testid="machine-twin-workbench-modal"]')?.textContent || '';
+      const m = t.match(/(\d+) cutting pts/);
+      return /import-test\.nc/.test(t) && m && parseInt(m[1], 10) < 100;
+    }, null, { timeout: 30000 });
+    const imported = await page.evaluate(() => {
+      const modal = document.querySelector('[data-testid="machine-twin-workbench-modal"]')?.textContent || '';
+      const m = modal.match(/(\d+) cutting pts/);
+      return { name: /import-test\.nc/.test(modal), n: m ? parseInt(m[1], 10) : -1 };
+    });
+    check('imported toolpath replaces preset (name shown)', imported.name, 'import-test.nc');
+    check('imported toolpath re-solves (small cutting-point count)', imported.n > 0 && imported.n < 100, `${imported.n} cutting pts`);
+
+    // ---- I. mobile (<=900 px): the workbench renders + paints without crashing -----------
+    const mobileErrors = [];
+    const mpage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    mpage.on('pageerror', (e) => mobileErrors.push(String(e)));
+    try {
+      await mpage.goto(`${url}?machine-twin=exokey-clamp`);
+      await mpage.waitForFunction(() => window.fieldsmith, null, { timeout: 120000 });
+      await mpage.waitForSelector('[data-testid="machine-twin-stats"]', { timeout: 120000 });
+      const mPainted = await mpage.evaluate(() => {
+        const c = document.querySelector('[data-testid="machine-twin-compliance-map"]');
+        if (!c) return false;
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] || d[i + 1] || d[i + 2]) n++;
+        return n > 100;
+      });
+      check('mobile 390px workbench renders + compliance map paints', mPainted, 'canvas non-blank');
+      check('mobile no page errors', mobileErrors.length === 0, mobileErrors.slice(0, 2).join(' | '));
+    } catch (e) {
+      check('mobile workbench completed without exception', false, String(e));
+    } finally {
+      await mpage.close();
+    }
+
+    // ---- J. no spurious persistent error surface during a healthy solve ------------------
+    const errorSurfaceAbsent = await page.evaluate(() => !document.querySelector('[data-testid="machine-twin-error"]'));
+    check('no spurious error surface on healthy solve (role=alert wired)', errorSurfaceAbsent, 'machine-twin-error absent');
 
     check('no console/page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {

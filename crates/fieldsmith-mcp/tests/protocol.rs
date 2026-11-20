@@ -161,6 +161,7 @@ fn tools_list_is_an_array_of_the_ten_tools() {
             "optimise_coupled_system",
             "solve_drone_antenna",
             "optimise_drone_antenna",
+            "solve_machine_twin",
             "discover_compute_peers",
             "connect_compute_peer",
             "disconnect_compute_peer",
@@ -1281,4 +1282,68 @@ solve size=4.0
         json!({ "label": "Laser vibrometer w_tip" }),
     );
     assert_eq!(del["observations"].as_array().unwrap().len(), 0);
+}
+
+/// V81 feature reachability over MCP: the document-free `solve_machine_twin` analytical tool
+/// (mirrors `solve_drone_antenna`) drives the same `fieldsmith_solve::machine` engine as the
+/// browser workbench / CLI `machine` verb / `.fsm machine` core dispatch. Asserts the bundled
+/// exokey-clamp preset toolpath on Ian's duet_home_made plant compensates (>50% error reduction),
+/// the X/Y/Z compliance maps + modes populate, the thermal loop activates and a perfect model
+/// fully compensates the drift, an inline toolpath re-solves, and an unknown preset errors.
+#[test]
+fn machine_twin_compensation_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+
+    // Cold solve: bundled preset plant + preset toolpath, 15% model error, 11×11 maps.
+    let cold = c.tool_ok(
+        80,
+        "solve_machine_twin",
+        json!({ "preset": "duet_home_made", "preset_toolpath": "exokey-clamp", "model_error_frac": 0.15, "map_n": 11 }),
+    );
+    let stats = &cold["stats"];
+    let uncomp = stats["uncomp_rms_um"].as_f64().unwrap();
+    let comp = stats["comp_rms_um"].as_f64().unwrap();
+    assert!(stats["n_cutting"].as_u64().unwrap() > 0, "{stats}");
+    assert!(uncomp > 5.0, "expected tens-of-µm uncompensated error, got {uncomp}");
+    assert!(comp < uncomp * 0.5, "expected >50% reduction: {uncomp} -> {comp}");
+    assert!(stats["improvement_pct"].as_f64().unwrap() > 50.0, "{stats}");
+    assert_eq!(cold["modes"].as_array().unwrap().len(), 3, "{}", cold["modes"]);
+    assert_eq!(cold["compliance_map"]["values"].as_array().unwrap().len(), 121);
+    assert_eq!(cold["compliance_map_x"]["values"].as_array().unwrap().len(), 121);
+    assert_eq!(cold["compliance_map_y"]["values"].as_array().unwrap().len(), 121);
+    assert!(cold["compensated_gcode"].as_str().unwrap().contains("PRE-COMPENSATED"));
+    assert!(cold["loops"]["precomp"].as_str().unwrap().contains("active"));
+
+    // Hot solve: simulated thermistors (+5 °C) + a perfect model fully compensates the drift.
+    let hot = c.tool_ok(
+        81,
+        "solve_machine_twin",
+        json!({
+            "preset": "duet_home_made", "preset_toolpath": "exokey-clamp", "model_error_frac": 0.0, "map_n": 11,
+            "thermal": { "spindle_c": 25.0, "gantry_c": 25.0, "bed_c": 25.0, "screw_c": 25.0, "reference_c": 20.0 }
+        }),
+    );
+    // The centered exokey clamp path spans ~200 mm of Al travel (not the full 600 mm envelope
+    // corner V81's unit check uses), so +5 °C gives ~23 µm peak drift here. The physical claim
+    // is that a perfect model compensates whatever drift the path incurs -> residual ~0.
+    assert!(hot["thermal_peak_um"].as_f64().unwrap() > 10.0, "{}", hot["thermal_peak_um"]);
+    assert!(hot["stats"]["comp_rms_um"].as_f64().unwrap() < 1e-6, "{}", hot["stats"]);
+    assert!(hot["loops"]["thermal"].as_str().unwrap().contains("active"));
+
+    // Inline toolpath overrides the preset and re-solves to a small cutting-point count.
+    let inline = c.tool_ok(
+        82,
+        "solve_machine_twin",
+        json!({ "preset": "duet_home_made", "map_n": 11,
+            "gcode": "G21\nG90\nG0 X100 Y100 Z5 F2200\nG1 Z-1 F110\nG1 X200 Y100 Z-1 F420\nG1 X200 Y200 Z-1 F420\n" }),
+    );
+    let n_inline = inline["stats"]["n_cutting"].as_u64().unwrap();
+    assert!(n_inline > 0 && n_inline < 100, "expected a small inline path, got {n_inline}");
+
+    // Unknown preset is a tool error (isError), not a panic or a fabricated result.
+    c.send(&json!({"jsonrpc": "2.0", "id": 83, "method": "tools/call",
+        "params": {"name": "solve_machine_twin", "arguments": {"preset": "no_such_machine"}}}));
+    let err = c.next_reply();
+    assert_eq!(err["result"]["isError"].as_bool(), Some(true), "{err}");
 }

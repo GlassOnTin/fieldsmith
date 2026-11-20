@@ -336,6 +336,7 @@ impl Server {
             "optimise_coupled_system" => self.optimise_coupled_system(args),
             "solve_drone_antenna" => self.solve_drone_antenna(args),
             "optimise_drone_antenna" => self.optimise_drone_antenna(args),
+            "solve_machine_twin" => self.solve_machine_twin(args),
             "discover_compute_peers" => self.discover_compute_peers(args),
             "connect_compute_peer" => self.connect_compute_peer(args),
             "disconnect_compute_peer" => self.disconnect_compute_peer(args),
@@ -2439,6 +2440,55 @@ impl Server {
         }))
     }
 
+    /// Solve the CNC Machine Twin: a machine plant + tool + cutting params + toolpath → position-
+    /// dependent compliance map (X/Y/Z), estimated modes, per-point deflection field, pre-compensated
+    /// G-code, and residual stats. Document-free analytical tool (mirrors `solve_drone_antenna`); the
+    /// machine model + deflection pre-compensation engine (`fieldsmith_solve::machine`). The exokey
+    /// clamp toolpath is bundled as the `exokey-clamp` preset. Model-accuracy-limited simulation.
+    fn solve_machine_twin(&mut self, args: Value) -> Result<Value, String> {
+        use fieldsmith_solve::machine::{compensate, duet_home_made, Cutting, MachinePlant, ThermalState, ToolModel};
+        let plant: MachinePlant = match args.get("plant") {
+            Some(p) if !p.is_null() => serde_json::from_value(p.clone()).map_err(|e| format!("invalid plant: {e}"))?,
+            _ => match args.get("preset").and_then(Value::as_str).unwrap_or("duet_home_made") {
+                "duet_home_made" | "duet" => duet_home_made(),
+                other => return Err(format!("unknown machine preset '{other}' (expected duet_home_made, or supply plant)")),
+            },
+        };
+        let tool: ToolModel = match args.get("tool") {
+            Some(t) if !t.is_null() => serde_json::from_value(t.clone()).map_err(|e| format!("invalid tool: {e}"))?,
+            _ => ToolModel::default(),
+        };
+        let cutting: Cutting = match args.get("cutting") {
+            Some(c) if !c.is_null() => serde_json::from_value(c.clone()).map_err(|e| format!("invalid cutting: {e}"))?,
+            _ => Cutting::default(),
+        };
+        let thermal: Option<ThermalState> = match args.get("thermal") {
+            Some(t) if !t.is_null() => Some(serde_json::from_value(t.clone()).map_err(|e| format!("invalid thermal: {e}"))?),
+            _ => None,
+        };
+        let gcode = match args.get("gcode").and_then(Value::as_str) {
+            Some(g) => g.to_string(),
+            None => match args.get("preset_toolpath").and_then(Value::as_str).unwrap_or("exokey-clamp") {
+                "exokey-clamp" => include_str!("../../fieldsmith-verify/examples/fixtures/exokey_clamp_op1.gcode").to_string(),
+                other => return Err(format!("unknown preset_toolpath '{other}' (expected exokey-clamp, or supply gcode)")),
+            },
+        };
+        let model_error_frac = args.get("model_error_frac").and_then(Value::as_f64).unwrap_or(0.15);
+        let map_n = args.get("map_n").and_then(Value::as_u64).unwrap_or(31) as usize;
+        let result = compensate(&plant, &tool, &cutting, &gcode, model_error_frac, map_n, map_n, thermal.as_ref());
+        Ok(json!({
+            "stats": result.stats,
+            "modes": result.modes,
+            "loops": result.loops,
+            "compliance_map": result.compliance_map,
+            "compliance_map_x": result.compliance_map_x,
+            "compliance_map_y": result.compliance_map_y,
+            "thermal_peak_um": result.thermal_peak_um,
+            "residual_floor_um": result.residual_floor_um,
+            "compensated_gcode": result.compensated_gcode,
+        }))
+    }
+
     /// Optimise the 4-inch DeadCat FPV Drone + Gemini Dual-Band Antenna geometry (`cfrp_standoff_mm`,
     /// `elevation_above_plate_mm`, `low_band_arm_length_mm`, `high_band_arm_length_mm`,
     /// `diversity_skew_deg`, `dielectric_pod_wall_mm`) and L-network impedance matching, and sync
@@ -3036,7 +3086,8 @@ const TOOLS_JSON: &str = r#"[
  {"name":"optimise_coupled_system","description":"Take `steps` (default 1) Sparse Adjoint `-dΦ/dp` design optimisation steps on a CoupledEngineeringSystem (including user-authored declarative `.fsm` `system` blocks) and project updated parameters and `lerp(...)` BCs onto the 3D `.fsm` session document.","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"steps":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
  {"name":"solve_drone_antenna","description":"Solve the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz` ELRS) Antenna VNA frequency sweep (`S11`, `S21`, `VSWR`, 50 Ω Smith Chart `Gamma(f)`, radiation efficiency `eta_rad`, CFRP eddy-current loss) and 3D radiation lobes (`G(theta, phi)`), and sync the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["optimised_default","unoptimised_tucked"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"pod_eps_r":{"type":"number"},"pod_loss_tan":{"type":"number"},"cfrp_conductivity_s_per_m":{"type":"number"},"match_series_nh":{"type":"number"},"match_shunt_pf":{"type":"number"},"sync_cad":{"type":"boolean"}}}},
  {"name":"optimise_drone_antenna","description":"Optimise the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz`) Antenna geometry (`cfrp_standoff_mm`, `elevation_above_plate_mm`, `low_band_arm_length_mm`, `high_band_arm_length_mm`, `diversity_skew_deg`, `dielectric_pod_wall_mm`) and L-network impedance match (`match_series_nh`, `match_shunt_pf`), returning initial vs. optimised VNA/Smith/Lobe reports and syncing the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["unoptimised_tucked","optimised_default"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"iterations":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
- {"name":"discover_compute_peers","description":"Discover Fieldsmith compute servers (`fieldsmith-mcp --serve`) on the local subnet, loopback, or Tailscale/WireGuard interfaces via UDP broadcast (`:18790`) and parallel `/api/health` probes. Returns discovered peers sorted by highest thread count and lowest latency.","inputSchema":{"type":"object","properties":{"ports":{"type":"array","items":{"type":"integer"}},"timeout_ms":{"type":"integer"},"extra_hosts":{"type":"array","items":{"type":"string"}},"include_subnet_sweep":{"type":"boolean"}}}},
+ {"name":"solve_machine_twin","description":"Solve the CNC Machine Twin (machine digital twin): a machine plant + tool + cutting params + toolpath -> position-dependent tool-point compliance maps (X/Y/Z), estimated natural frequencies/modes, per-point deflection field, pre-compensated G-code (X/Y/Z offset by predicted deflection + thermal drift), and residual stats. Document-free analytical tool; the exokey section 4.2 G10 clamp toolpath is the bundled 'exokey-clamp' preset and Ian's home-made Duet the 'duet_home_made' machine preset. Model-accuracy-limited simulation (no machine cut); real thermistors/tap-test are Tier 4.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["duet_home_made"]},"plant":{"type":"object","description":"inline MachinePlant JSON (overrides preset)"},"tool":{"type":"object","description":"inline ToolModel JSON {diameter_mm,stickout_mm,e_mpa,flutes}"},"cutting":{"type":"object","description":"inline Cutting JSON {kc_mpa,ap_mm,fz_mm,plunge_ap_mm,plunge_fz_mm}"},"thermal":{"type":"object","description":"inline ThermalState JSON {spindle_c,gantry_c,bed_c,screw_c,reference_c}"},"gcode":{"type":"string","description":"inline toolpath G-code text"},"preset_toolpath":{"type":"string","enum":["exokey-clamp"]},"model_error_frac":{"type":"number"},"map_n":{"type":"integer"}}}},
+{"name":"discover_compute_peers","description":"Discover Fieldsmith compute servers (`fieldsmith-mcp --serve`) on the local subnet, loopback, or Tailscale/WireGuard interfaces via UDP broadcast (`:18790`) and parallel `/api/health` probes. Returns discovered peers sorted by highest thread count and lowest latency.","inputSchema":{"type":"object","properties":{"ports":{"type":"array","items":{"type":"integer"}},"timeout_ms":{"type":"integer"},"extra_hosts":{"type":"array","items":{"type":"string"}},"include_subnet_sweep":{"type":"boolean"}}}},
  {"name":"connect_compute_peer","description":"Connect this Fieldsmith instance to an external Fieldsmith compute server (e.g. a workstation running `fieldsmith-mcp --serve 0.0.0.0:8080`) by URL or `\"auto\"` (highest thread count peer), syncing the current `.fsm` workspace and offloading `solve` calls.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"extra_hosts":{"type":"array","items":{"type":"string"}}}}},
  {"name":"disconnect_compute_peer","description":"Disconnect from any attached external Fieldsmith compute server and return to local execution.","inputSchema":{"type":"object","additionalProperties":false}}
 ]"#;

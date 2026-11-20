@@ -267,23 +267,45 @@ Ian opens a link and SEES the model + results to validate with his physical intu
 
 **Engine (reusable, `crates/fieldsmith-solve/src/machine.rs`):** `MachinePlant` (serde JSON — ANY
 spec: beam `Section` solid/hollow/composite-box + materials, rails/screws/spindle, envelope) →
-`compliance_z_um_per_n(x,y)` position-dependent compliance, `compliance_map(nx,ny)` color-map grid,
-`modes()` estimates. `compensate(plant, tool, cutting, gcode, model_error_frac, …)` → per-point
-deflection field + pre-compensated G-code + residual stats + loop status. `duet_home_made()` is Ian's
+position-dependent directional compliance `compliance_z/x/y_um_per_n(x,y)` (strong- and weak-axis
+section inertia), `compliance_map_axis(nx,ny,axis)` color-map grids, `modes()` estimates.
+`compensate(plant, tool, cutting, gcode, model_error_frac, nx, ny, thermal)` splits the cut force
+Fx:Fy:Fz (0.5:0.3:0.7, a named assumption) → per-axis deflection vector + thermal drift
+(`thermal_offset_um`, the lumped α·L·ΔT law from a `ThermalState` of simulated thermistors) →
+pre-compensated G-code offset in X/Y/Z + residual stats + loop status. `duet_home_made()` is Ian's
 as-built spec as ONE instance; any other machine loads from JSON. Unit tests verify the V80 center
-compliance (~0.147 µm/N) + compensation error reduction.
+compliance (~0.147 µm/N), X/Y position-dependence, compensation error reduction, and the ~69 µm/5 °C
+thermal drift over 600 mm Al (a perfect model compensates it to ~0).
 
 **WASM:** `machineTwinDefaultPlant()` + `solveMachineTwin(plantJson, toolJson, cuttingJson, gcode,
-modelError, nx, ny)` (`crates/fieldsmith-wasm/src/lib.rs`); TS wrappers + types in `web/src/doc/wasm.ts`.
+modelError, nx, ny, thermalJson)` (`crates/fieldsmith-wasm/src/lib.rs`; empty `thermalJson` = no
+thermal loop); TS wrappers + types in `web/src/doc/wasm.ts`.
+
+**Gate-1 reachability (both legs, one core dispatch):** a `.fsm` `machine preset=… gcode="path"
+model_error=… map_n=…` statement (`fieldsmith-doc`, `Document.machine_block`) bridges through
+`fieldsmith-core::machine_bridge::solve_machine` into `Analysis.machine` (geometry-free sheets take
+an early machine-only branch; part+machine sheets attach it after the FEM). The same dispatch serves
+the CLI `machine` verb (`fieldsmith machine <sheet.fsm> --gcode <path> --out <compensated.gcode>`),
+the `solve`/`api`/`session`/`worker` paths, and the browser via `AnalysisMeta.metaJson`. The MCP
+`solve_machine_twin` tool is the document-free analytical leg (mirrors `solve_drone_antenna`):
+`{preset|plant, tool, cutting, thermal, gcode|preset_toolpath, model_error_frac, map_n}` →
+`{stats, modes, loops, compliance_map/x/y, thermal_peak_um, compensated_gcode}`.
 
 **Workbench (`web/src/app/machine-twin/MachineTwinWorkbench.tsx`):** lazy-mounted modal (LazyMount +
 modal-launchers pattern, zero initial-bundle cost). Views:
-- Setup: machine summary + editable epoxy-granite E / rail stiffness / Z-ram / spindle mass; tool
-  diameter/stickout/E; cutting Kc/ap/fz; model-error slider; toolpath file import; preset selector.
-- Post-processing: compliance color map over the envelope (canvas heatmap, center weakest);
-  deflection field (toolpath XY colored by |deflection|); residual map (colored by |residual|);
-  uncompensated-vs-compensated stats (RMS/max + % reduction); estimated modes table; three nested
-  loops status (pre-comp active, thermal/capacitance pending sensors); residual-floor note.
+- Setup: full editable machine spec — envelope X/Y; collapsible X-bridge and Y-beam cards each with
+  a `Section` kind selector (solid/hollow/composite-box) + per-kind dimensions + E/ρ/count; Z-ram /
+  rail stiffness / blocks-in-path / screw root dia / spindle mass; tool diameter/stickout/E; cutting
+  Kc/ap/fz; a thermal-loop enable + simulated thermistor temps (spindle/gantry/bed/reference);
+  model-error %; toolpath file import; preset selector. All inputs are `fields.tsx` `NumberInput`
+  (commit-on-blur, clamped, expression-capable, `data-testid`-tagged) + `Seg`.
+- Post-processing: five canvas heatmaps — compliance Z/X/Y over the envelope (center weakest) +
+  deflection field (toolpath XY colored by |deflection|) + residual map (colored by |residual|);
+  uncompensated-vs-compensated stats (RMS/max + % reduction) + thermal peak-drift readout; estimated
+  modes table; three nested loops status (pre-comp active, thermal active-with-simulated-thermistors
+  when enabled, capacitance pending sensors); residual-floor note. A persistent in-modal error
+  surface (`role="alert"`, `data-testid="machine-twin-error"`) replaces transient toasts on solve
+  failure (gate-2 letter).
 - Live re-solve on any param change (analytical, fast). HUD button (🏭), command palette
   `machineTwin.open`, Escape closes.
 
@@ -293,18 +315,34 @@ modal-launchers pattern, zero initial-bundle cost). Views:
   `?machine-twin=exokey-clamp`** (e.g. `http://localhost:5173/?machine-twin=exokey-clamp` in dev, or
   the deployed app origin). The preset loads Ian's Duet plant + the exokey §4.2 clamp Op-1 toolpath
   (lazy-loaded ~1 MB G-code, kept out of the cold-load bundle).
-- Android app: `fieldsmith://machine-twin/exokey-clamp` — manifest VIEW/BROWSABLE intent-filter +
-  MainActivity.onNewIntent maps it to the loopback WebView URL `?machine-twin=exokey-clamp`
-  (singleTask already set). The resource-pattern URI `ui://fieldsmith/machine-twin/exokey-clamp`
-  mirrors the same preset path.
+- Android app: `fieldsmith://machine-twin/exokey-clamp` (custom scheme) AND
+  `https://fieldsmith.app/machine-twin/exokey-clamp` (https app-link) — manifest VIEW/BROWSABLE
+  intent-filters + MainActivity.urlForIntent map both to the loopback WebView URL
+  `?machine-twin=exokey-clamp` (singleTask already set). The https filter omits `autoVerify` until
+  `/.well-known/assetlinks.json` is hosted on the production domain (needs domain ownership), so the
+  link opens via the chooser meanwhile. The resource-pattern URI
+  `ui://fieldsmith/machine-twin/exokey-clamp` mirrors the same preset path.
 
 **Success test:** Ian clicks the link → the workbench opens showing the compliance map (center
 weakest), the deflection field, the ~94% uncompensated→compensated residual reduction, modes, and
 loop status — his physical intuition validates the model visually.
 
-**Remaining effort (bounded, named):** full editable machine-spec UI (all beam sections/materials,
-not just the key params); a `.fsm machine`/`coupled machine_twin_v1` statement + CLI verb (gate-1 CLI
-leg; today reachable via the browser workbench + WASM); thermal + capacitance loop UI (sensors are
-Tier 4); X/Y deflection mapping (V80 mapped C_z only); full pixel-matrix entry + browser student
-subagent + MCP co-pilot passes (gates 2/5); https app-link (vs custom scheme) for Android. The engine
-+ workbench + web/Android deep link + exokey preset are the working minimal feature.
+**Verification (the complete feature set, Phases A–D):** V81 (`docs/verification/V81.md`, 13 checks)
+exercises the engine (center-weakest Z + position-dependent X/Y compliance, modes, α·L·ΔT thermal
+drift, vector compensation error reduction, perfect-model thermal closure) plus the `.fsm machine`
+parse/round-trip and the core bridge. The browser student pass is `web/tests/machinetwin.mjs`
+(25/25: deep link auto-open, five painted canvases, modes/loops, Escape/HUD round-trip, full-editor
+control pixel-deltas, thermal activation, 0%-error perfect compensation, toolpath import, mobile
+390 px, no spurious error surface). The MCP co-pilot leg is pinned by
+`machine_twin_compensation_over_mcp` in `crates/fieldsmith-mcp/tests/protocol.rs` (preset + inline
+toolpath, thermal closure, unknown-preset error). A literate feature sheet ships at
+`examples/machine-twin/exokey-clamp.fsm` (`@verification_refs: V81`, honest `pending` status — V81
+verifies the feature engine, not a per-sheet `@assert` bless).
+
+**Deferred (hardware / live-process, named not built):** real thermistor/capacitance sensor
+integration (Tier 4 — Ian's hardware; the thermal loop is simulated with editable thermistor inputs
++ clear status); machine-validated FRF / chatter stability-lobe diagram (needs a tap-test); the live
+flash-tier browser student subagent + MCP co-pilot passes (REVIEW.md tier 1 — a live agent process;
+the committed evidence is the scripted e2e + Rust MCP test). Backlash is unmeasured (RRF M425
+compensates once measured). The model is reduced-order beam-section + lumped joints (V80 ruled out
+machine-scale continuum FEM under the memory cap); compensation is model-accuracy-limited simulation.
