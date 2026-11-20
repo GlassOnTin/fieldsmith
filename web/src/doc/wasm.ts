@@ -1375,19 +1375,31 @@ export interface ComplianceMap {
   nx: number; ny: number; envelope_mm: [number, number]; values: number[]; min: number; max: number;
 }
 export interface MachineMode { name: string; freq_hz: number; basis: string }
-export interface CompPoint { x: number; y: number; z: number; deflection_um: number; residual_um: number; cutting: boolean }
+export interface CompPoint {
+  x: number; y: number; z: number;
+  deflection_um: number; residual_um: number;
+  deflection_vec_um: [number, number, number]; residual_vec_um: [number, number, number];
+  cutting: boolean;
+}
 export interface CompStats {
   uncomp_rms_um: number; uncomp_max_um: number; comp_rms_um: number; comp_max_um: number;
   improvement_pct: number; n_points: number; n_cutting: number;
 }
+export interface MachineThermalState {
+  spindle_c: number; gantry_c: number; bed_c: number; screw_c: number;
+  reference_c?: number; alpha_al?: number; alpha_steel?: number; spindle_len_mm?: number;
+}
 export interface MachineTwinResult {
   compliance_map: ComplianceMap;
+  compliance_map_x: ComplianceMap;
+  compliance_map_y: ComplianceMap;
   modes: MachineMode[];
   points: CompPoint[];
   compensated_gcode: string;
   stats: CompStats;
   loops: { precomp: string; thermal: string; capacitance: string };
   residual_floor_um: number;
+  thermal_peak_um: number;
 }
 
 export function machineTwinDefaultPlantWasm(): MachinePlant {
@@ -1402,9 +1414,13 @@ export function solveMachineTwinWasm(
   modelErrorFrac = 0.15,
   mapNx = 41,
   mapNy = 41,
+  thermal?: MachineThermalState | null,
 ): MachineTwinResult {
   return JSON.parse(
-    w.solveMachineTwin(JSON.stringify(plant), JSON.stringify(tool), JSON.stringify(cutting), gcodeText, modelErrorFrac, mapNx, mapNy),
+    w.solveMachineTwin(
+      JSON.stringify(plant), JSON.stringify(tool), JSON.stringify(cutting), gcodeText,
+      modelErrorFrac, mapNx, mapNy, thermal ? JSON.stringify(thermal) : '',
+    ),
   );
 }
 

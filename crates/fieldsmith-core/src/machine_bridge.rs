@@ -6,7 +6,7 @@
 
 use fieldsmith_doc::model::MachineSpec;
 use fieldsmith_solve::machine::{
-    compensate, duet_home_made, CompensationResult, Cutting, MachinePlant, ToolModel,
+    compensate, duet_home_made, CompensationResult, Cutting, MachinePlant, ThermalState, ToolModel,
 };
 
 /// Resolve the machine plant: inline `plant` JSON overrides the preset id.
@@ -49,6 +49,15 @@ fn resolve_gcode(spec: &MachineSpec) -> Result<String, String> {
     Err("machine block needs gcode=\"path\" or gcode_inline=\"text\"".to_string())
 }
 
+fn resolve_thermal(spec: &MachineSpec) -> Result<Option<ThermalState>, String> {
+    match &spec.thermal_json {
+        Some(json) => serde_json::from_str(json)
+            .map(Some)
+            .map_err(|e| format!("invalid machine thermal JSON: {e}")),
+        None => Ok(None),
+    }
+}
+
 /// Solve the machine twin for a `.fsm machine` spec: compliance map + modes + per-point deflection
 /// field + pre-compensated G-code + residual stats. Analytical (no FEM mesh, no memory cap needed).
 pub fn solve_machine(spec: &MachineSpec) -> Result<CompensationResult, String> {
@@ -56,6 +65,7 @@ pub fn solve_machine(spec: &MachineSpec) -> Result<CompensationResult, String> {
     let tool = resolve_tool(spec)?;
     let cutting = resolve_cutting(spec)?;
     let gcode = resolve_gcode(spec)?;
+    let thermal = resolve_thermal(spec)?;
     Ok(compensate(
         &plant,
         &tool,
@@ -64,5 +74,6 @@ pub fn solve_machine(spec: &MachineSpec) -> Result<CompensationResult, String> {
         spec.model_error_frac,
         spec.map_n,
         spec.map_n,
+        thermal.as_ref(),
     ))
 }

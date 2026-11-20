@@ -2422,6 +2422,7 @@ pub fn machine_twin_default_plant() -> Result<String, JsValue> {
 /// 0.15) so the residual is model-accuracy-limited (honest simulation). Reusable for ANY machine
 /// spec / toolpath (docs/design/cnc-machine-twin.md).
 #[wasm_bindgen(js_name = solveMachineTwin)]
+#[allow(clippy::too_many_arguments)]
 pub fn solve_machine_twin(
     plant_json: &str,
     tool_json: &str,
@@ -2430,15 +2431,21 @@ pub fn solve_machine_twin(
     model_error_frac: f64,
     map_nx: usize,
     map_ny: usize,
+    thermal_json: &str,
 ) -> Result<String, JsValue> {
-    use fieldsmith_solve::machine::{compensate, Cutting, MachinePlant, ToolModel};
+    use fieldsmith_solve::machine::{compensate, Cutting, MachinePlant, ThermalState, ToolModel};
     let plant: MachinePlant = serde_json::from_str(plant_json)
         .map_err(|e| js_err(format!("invalid MachinePlant JSON: {e}")))?;
     let tool: ToolModel = serde_json::from_str(tool_json)
         .map_err(|e| js_err(format!("invalid ToolModel JSON: {e}")))?;
     let cutting: Cutting = serde_json::from_str(cutting_json)
         .map_err(|e| js_err(format!("invalid Cutting JSON: {e}")))?;
-    let result = compensate(&plant, &tool, &cutting, gcode_text, model_error_frac, map_nx, map_ny);
+    let thermal: Option<ThermalState> = if thermal_json.trim().is_empty() {
+        None
+    } else {
+        Some(serde_json::from_str(thermal_json).map_err(|e| js_err(format!("invalid ThermalState JSON: {e}")))?)
+    };
+    let result = compensate(&plant, &tool, &cutting, gcode_text, model_error_frac, map_nx, map_ny, thermal.as_ref());
     to_json(&result)
 }
 

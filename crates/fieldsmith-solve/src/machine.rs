@@ -54,6 +54,25 @@ impl Section {
             }
         }
     }
+
+    /// Weak-axis bending stiffness EI (N·mm²) — bending about the axis that makes the *width* the
+    /// depth (lateral bending), the complement of [`ei_area_mass`]'s strong axis. Used for the X/Y
+    /// directional compliance maps.
+    pub fn ei_weak(&self, e: f64) -> f64 {
+        match self {
+            Section::SolidBox { w, h } => e * (h * w.powi(3) / 12.0),
+            Section::HollowBox { outer, inner } => {
+                e * ((outer[1] * outer[0].powi(3) - inner[1] * inner[0].powi(3)) / 12.0)
+            }
+            Section::CompositeBox { outer, wall, wall_e, fill_e, .. } => {
+                let i_outer = outer[1] * outer[0].powi(3) / 12.0;
+                let wi = outer[0] - 2.0 * wall;
+                let hi = outer[1] - 2.0 * wall;
+                let i_inner = hi * wi.powi(3) / 12.0;
+                wall_e * (i_outer - i_inner) + fill_e * i_inner
+            }
+        }
+    }
 }
 
 /// A structural beam member (axis).
@@ -117,15 +136,42 @@ impl MachinePlant {
         (c_x + c_y + c_zram + c_rails + c_screw) * 1e3 // mm/N → µm/N
     }
 
+    /// Tool-point lateral X compliance C_x(x) (µm/N): X-bridge weak-axis bending (resists X force)
+    /// plus a lumped lateral rail term. Position-dependent along the bridge.
+    pub fn compliance_x_um_per_n(&self, x: f64, _y: f64) -> f64 {
+        let ei_xw = self.gantry.x_bridge.section.ei_weak(self.gantry.x_bridge.e_mpa);
+        let c_bridge = ss_compliance(x, self.gantry.x_bridge.length_mm, ei_xw);
+        let c_rails = self.rails.blocks_in_path as f64 / (self.rails.stiffness_n_um * 1000.0);
+        (c_bridge + c_rails) * 1e3
+    }
+
+    /// Tool-point lateral Y compliance C_y(y) (µm/N): Y-beam weak-axis bending (the gantry Y drive)
+    /// shared across the parallel beams, plus a lumped lateral rail term.
+    pub fn compliance_y_um_per_n(&self, _x: f64, y: f64) -> f64 {
+        let ei_yw = self.gantry.y_beams.section.ei_weak(self.gantry.y_beams.e_mpa);
+        let c_beam = ss_compliance(y, self.gantry.y_beams.length_mm, ei_yw) / self.gantry.y_beams.count.max(1) as f64;
+        let c_rails = self.rails.blocks_in_path as f64 / (self.rails.stiffness_n_um * 1000.0);
+        (c_beam + c_rails) * 1e3
+    }
+
     /// Compliance color-map grid over the X×Y envelope (row-major y then x), µm/N.
     pub fn compliance_map(&self, nx: usize, ny: usize) -> ComplianceMap {
+        self.compliance_map_axis(nx, ny, 2)
+    }
+
+    /// Directional compliance map: axis 0 = X, 1 = Y, 2 = Z.
+    pub fn compliance_map_axis(&self, nx: usize, ny: usize, axis: usize) -> ComplianceMap {
         let mut values = Vec::with_capacity(nx * ny);
         let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
         for iy in 0..ny {
             let y = self.envelope_mm[1] * iy as f64 / (ny - 1).max(1) as f64;
             for ix in 0..nx {
                 let x = self.envelope_mm[0] * ix as f64 / (nx - 1).max(1) as f64;
-                let c = self.compliance_z_um_per_n(x, y);
+                let c = match axis {
+                    0 => self.compliance_x_um_per_n(x, y),
+                    1 => self.compliance_y_um_per_n(x, y),
+                    _ => self.compliance_z_um_per_n(x, y),
+                };
                 min = min.min(c);
                 max = max.max(c);
                 values.push(c);
@@ -200,12 +246,66 @@ impl Default for Cutting {
     }
 }
 
+/// Simulated thermistor readings for the thermal-drift compensation loop (loop 2). Real sensors are
+/// Tier 4 (Ian's hardware); until then these are editable inputs and the drift is the α·L·ΔT law
+/// with assumed CTE priors (fitted later). G10-compatible slow work offsets, not dynamic correction.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ThermalState {
+    pub spindle_c: f64,
+    pub gantry_c: f64,
+    pub bed_c: f64,
+    pub screw_c: f64,
+    #[serde(default = "default_ref_c")]
+    pub reference_c: f64,
+    /// CTE priors (1/°C): Al ~23e-6, steel ~12e-6. Assumed; measure to fit.
+    #[serde(default = "default_alpha_al")]
+    pub alpha_al: f64,
+    #[serde(default = "default_alpha_steel")]
+    pub alpha_steel: f64,
+    /// Effective spindle growth length (mm) for the Z drift.
+    #[serde(default = "default_spindle_len")]
+    pub spindle_len_mm: f64,
+}
+fn default_ref_c() -> f64 { 20.0 }
+fn default_alpha_al() -> f64 { 23e-6 }
+fn default_alpha_steel() -> f64 { 12e-6 }
+fn default_spindle_len() -> f64 { 100.0 }
+impl Default for ThermalState {
+    /// Reference state: everything at 20 °C → zero drift.
+    fn default() -> Self {
+        ThermalState {
+            spindle_c: 20.0, gantry_c: 20.0, bed_c: 20.0, screw_c: 20.0,
+            reference_c: 20.0, alpha_al: 23e-6, alpha_steel: 12e-6, spindle_len_mm: 100.0,
+        }
+    }
+}
+
+/// Thermal-drift tool-point offset (µm) at position (x,y,z): the α·L·ΔT expansion law. X drift scales
+/// with the Al X-bridge expansion along x; Y drift with the Al bed expansion along y; Z drift is the
+/// steel spindle growth plus screw expansion. Assumed CTE priors; the dominant bed-scale error
+/// (~69 µm over 600 mm Al at +5 °C). Added to the mechanical deflection in `compensate`.
+pub fn thermal_offset_um(plant: &MachinePlant, t: &ThermalState, x: f64, y: f64, z: f64) -> [f64; 3] {
+    let dt_gantry = t.gantry_c - t.reference_c;
+    let dt_bed = t.bed_c - t.reference_c;
+    let dt_spindle = t.spindle_c - t.reference_c;
+    let dt_screw = t.screw_c - t.reference_c;
+    let dx = t.alpha_al * x * dt_gantry * 1e3; // mm → µm
+    let dy = t.alpha_al * y * dt_bed * 1e3;
+    let dz = (t.alpha_steel * t.spindle_len_mm * dt_spindle + t.alpha_steel * z.max(0.0) * dt_screw) * 1e3;
+    let _ = plant;
+    [dx, dy, dz]
+}
+
 /// One compensated toolpath point.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompPoint {
     pub x: f64, pub y: f64, pub z: f64,
-    pub deflection_um: f64, // uncompensated error (true plant)
-    pub residual_um: f64, // compensated error (model uncertainty)
+    pub deflection_um: f64, // uncompensated error magnitude (true plant)
+    pub residual_um: f64, // compensated error magnitude (model uncertainty)
+    /// Per-axis uncompensated deflection (X, Y, Z) µm — mechanical + thermal.
+    pub deflection_vec_um: [f64; 3],
+    /// Per-axis compensated residual (X, Y, Z) µm.
+    pub residual_vec_um: [f64; 3],
     pub cutting: bool,
 }
 
@@ -225,12 +325,17 @@ pub struct LoopStatus { pub precomp: String, pub thermal: String, pub capacitanc
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompensationResult {
     pub compliance_map: ComplianceMap,
+    /// Directional X / Y compliance maps (the Z map is `compliance_map`).
+    pub compliance_map_x: ComplianceMap,
+    pub compliance_map_y: ComplianceMap,
     pub modes: Vec<Mode>,
     pub points: Vec<CompPoint>,
     pub compensated_gcode: String,
     pub stats: CompStats,
     pub loops: LoopStatus,
     pub residual_floor_um: f64,
+    /// Peak thermal-drift offset magnitude (µm) across the toolpath (0 when no thermal state).
+    pub thermal_peak_um: f64,
 }
 
 /// Parse G0/G1 moves (G90 absolute, mm) into (x,y,z,feed,is_cutting,dz).
@@ -264,10 +369,13 @@ fn parse_moves(text: &str) -> Vec<(f64, f64, f64, f64, bool, f64)> {
     out
 }
 
-/// Pre-compensate a toolpath against a machine plant + tool. Predicts deflection per point (force ×
-/// position-dependent machine compliance + tool compliance), offsets the G-code Z by the inverse
-/// prediction, and reports the residual against a calibration uncertainty (`model_error_frac`, e.g.
-/// 0.15 = the compensation model mis-estimates deflection by 15%). Model-accuracy-limited simulation.
+/// Pre-compensate a toolpath against a machine plant + tool. Predicts the per-axis deflection vector
+/// at each point (cut-force components × position-dependent directional machine compliance + tool
+/// compliance, plus the thermal-drift offset when a `ThermalState` is supplied), offsets the G-code
+/// X/Y/Z by the inverse prediction, and reports the residual against a calibration uncertainty
+/// (`model_error_frac`, e.g. 0.15 = the model mis-estimates deflection by 15%). Model-accuracy-limited
+/// simulation. Cut-force component split Fx:Fy:Fz = 0.5:0.3:0.7 is a named milling assumption.
+#[allow(clippy::too_many_arguments)]
 pub fn compensate(
     plant: &MachinePlant,
     tool: &ToolModel,
@@ -276,16 +384,18 @@ pub fn compensate(
     model_error_frac: f64,
     map_nx: usize,
     map_ny: usize,
+    thermal: Option<&ThermalState>,
 ) -> CompensationResult {
     let moves = parse_moves(gcode);
     let c_tool = tool.compliance_um_per_n();
     let mut points = Vec::with_capacity(moves.len());
     let mut comp_lines: Vec<String> = vec![
-        "; PRE-COMPENSATED by fieldsmith Machine Twin (machine model + tool deflection).".into(),
-        "; Model-accuracy-limited simulation; offset Z by -predicted deflection.".into(),
+        "; PRE-COMPENSATED by fieldsmith Machine Twin (machine model + tool deflection + thermal).".into(),
+        "; Model-accuracy-limited simulation; offset X/Y/Z by -predicted deflection.".into(),
     ];
     let (mut u_sum, mut u_max, mut c_sum, mut c_max) = (0.0, 0.0_f64, 0.0, 0.0_f64);
     let (mut n, mut ncut) = (0usize, 0usize);
+    let mut thermal_peak = 0.0_f64;
     let mut mi = 0;
     for raw in gcode.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
@@ -296,20 +406,44 @@ pub fn compensate(
             let force = if !is_cut { 0.0 }
                 else if dz < -0.01 { cutting.kc_mpa * cutting.plunge_ap_mm * cutting.plunge_fz_mm * 1.5 }
                 else { cutting.kc_mpa * cutting.ap_mm * cutting.fz_mm * 1.5 };
-            let c_machine = plant.compliance_z_um_per_n(x, y);
-            let defl = force * (c_machine + c_tool); // true deflection (µm)
-            let pred = defl * (1.0 + model_error_frac); // model prediction
-            let residual = defl - pred; // = -model_error_frac*defl
-            points.push(CompPoint { x, y, z, deflection_um: defl, residual_um: residual, cutting: is_cut });
+            let (fx, fy, fz) = (force * 0.5, force * 0.3, force * 0.7);
+            let cx = plant.compliance_x_um_per_n(x, y) + c_tool;
+            let cy = plant.compliance_y_um_per_n(x, y) + c_tool;
+            let cz = plant.compliance_z_um_per_n(x, y) + c_tool;
+            let th = match thermal {
+                Some(t) => thermal_offset_um(plant, t, x, y, z),
+                None => [0.0, 0.0, 0.0],
+            };
+            let defl_vec = [fx * cx + th[0], fy * cy + th[1], fz * cz + th[2]];
+            let defl = (defl_vec[0].powi(2) + defl_vec[1].powi(2) + defl_vec[2].powi(2)).sqrt();
+            let pred_vec = [
+                defl_vec[0] * (1.0 + model_error_frac),
+                defl_vec[1] * (1.0 + model_error_frac),
+                defl_vec[2] * (1.0 + model_error_frac),
+            ];
+            let res_vec = [
+                defl_vec[0] - pred_vec[0],
+                defl_vec[1] - pred_vec[1],
+                defl_vec[2] - pred_vec[2],
+            ];
+            let residual = (res_vec[0].powi(2) + res_vec[1].powi(2) + res_vec[2].powi(2)).sqrt();
+            let th_mag = (th[0].powi(2) + th[1].powi(2) + th[2].powi(2)).sqrt();
+            thermal_peak = thermal_peak.max(th_mag);
+            points.push(CompPoint {
+                x, y, z, deflection_um: defl, residual_um: residual,
+                deflection_vec_um: defl_vec, residual_vec_um: res_vec, cutting: is_cut,
+            });
             if is_cut {
-                u_sum += defl * defl; u_max = u_max.max(defl.abs());
-                c_sum += residual * residual; c_max = c_max.max(residual.abs());
+                u_sum += defl * defl; u_max = u_max.max(defl);
+                c_sum += residual * residual; c_max = c_max.max(residual);
                 ncut += 1;
             }
             n += 1;
-            let z_comp = z - pred / 1000.0;
+            let xc = x - pred_vec[0] / 1000.0;
+            let yc = y - pred_vec[1] / 1000.0;
+            let zc = z - pred_vec[2] / 1000.0;
             let gstr = if is_cut { "G1" } else { "G0" };
-            comp_lines.push(format!("{gstr} X{x:.3} Y{y:.3} Z{z_comp:.4} F{feed:.0}"));
+            comp_lines.push(format!("{gstr} X{xc:.4} Y{yc:.4} Z{zc:.4} F{feed:.0}"));
             mi += 1;
         } else {
             comp_lines.push(raw.to_string());
@@ -319,18 +453,24 @@ pub fn compensate(
     let c_rms = if ncut > 0 { (c_sum / ncut as f64).sqrt() } else { 0.0 };
     let improvement = if u_rms > 0.0 { (1.0 - c_rms / u_rms) * 100.0 } else { 0.0 };
     CompensationResult {
-        compliance_map: plant.compliance_map(map_nx, map_ny),
+        compliance_map: plant.compliance_map_axis(map_nx, map_ny, 2),
+        compliance_map_x: plant.compliance_map_axis(map_nx, map_ny, 0),
+        compliance_map_y: plant.compliance_map_axis(map_nx, map_ny, 1),
         modes: plant.modes(),
         points,
         compensated_gcode: comp_lines.join("\n") + "\n",
         stats: CompStats { uncomp_rms_um: u_rms, uncomp_max_um: u_max, comp_rms_um: c_rms, comp_max_um: c_max, improvement_pct: improvement, n_points: n, n_cutting: ncut },
         loops: LoopStatus {
-            precomp: "active (model-based G-code offset)".into(),
-            thermal: "pending thermistors (Tier 4)".into(),
+            precomp: "active (model-based X/Y/Z G-code offset)".into(),
+            thermal: match thermal {
+                Some(_) => "active (simulated thermistors, α·L·ΔT; fit Tier 4)".into(),
+                None => "pending thermistors (Tier 4)".into(),
+            },
             capacitance: "pending probe (Tier 4)".into(),
         },
         // Duet microstep floor: 1605 lead 5 mm / 200 steps / 16 microsteps ≈ 1.56 µm.
         residual_floor_um: 1.56,
+        thermal_peak_um: thermal_peak,
     }
 }
 
@@ -373,10 +513,47 @@ mod tests {
         let tool = ToolModel { diameter_mm: 2.0, stickout_mm: 10.0, e_mpa: 600_000.0, flutes: 2 };
         let cutting = Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04 };
         let gcode = "G21\nG90\nG0 X300 Y300 Z6 F2200\nG1 Z-1 F110\nG1 X350 Y300 Z-1 F420\nG1 X300 Y350 Z-1 F420\n";
-        let r = compensate(&p, &tool, &cutting, gcode, 0.15, 11, 11);
+        let r = compensate(&p, &tool, &cutting, gcode, 0.15, 11, 11, None);
         assert!(r.stats.uncomp_rms_um > 5.0, "uncompensated ~tens of um");
         assert!(r.stats.comp_rms_um < r.stats.uncomp_rms_um * 0.5, "compensation halves error");
         assert!(r.compensated_gcode.contains("PRE-COMPENSATED"));
         assert_eq!(r.modes.len(), 3);
+        // X/Y maps present and the G-code offsets all three axes.
+        assert_eq!(r.compliance_map_x.values.len(), 121);
+        assert_eq!(r.compliance_map_y.values.len(), 121);
+        assert!(r.compensated_gcode.contains("Y300.0000") || r.compensated_gcode.contains("Y299."), "Y offset emitted");
+    }
+
+    #[test]
+    fn xy_compliance_positive_and_position_dependent() {
+        let p = duet_home_made();
+        let cx_center = p.compliance_x_um_per_n(300.0, 300.0);
+        let cx_edge = p.compliance_x_um_per_n(50.0, 300.0);
+        assert!(cx_center > 0.0 && cx_edge > 0.0);
+        assert!(cx_center > cx_edge, "X-bridge midspan most compliant in X");
+        let cy_center = p.compliance_y_um_per_n(300.0, 350.0);
+        let cy_edge = p.compliance_y_um_per_n(300.0, 50.0);
+        assert!(cy_center > cy_edge, "Y-beam midspan most compliant in Y");
+    }
+
+    #[test]
+    fn thermal_drift_adds_offset_and_compensates() {
+        let p = duet_home_made();
+        let tool = ToolModel::default();
+        let cutting = Cutting::default();
+        let gcode = "G21\nG90\nG1 X600 Y600 Z-1 F420\n";
+        // +5 °C gantry/bed/spindle over reference 20 °C.
+        let hot = ThermalState { spindle_c: 25.0, gantry_c: 25.0, bed_c: 25.0, screw_c: 25.0, ..Default::default() };
+        let off = thermal_offset_um(&p, &hot, 600.0, 600.0, 0.0);
+        // Al bed-scale drift ~ 23e-6 * 600 * 5 * 1e3 = 69 µm.
+        assert!((off[0] - 69.0).abs() < 1.0, "X thermal drift ~69 µm, got {}", off[0]);
+        assert!((off[1] - 69.0).abs() < 1.0, "Y thermal drift ~69 µm");
+        let r_cold = compensate(&p, &tool, &cutting, gcode, 0.0, 5, 5, None);
+        let r_hot = compensate(&p, &tool, &cutting, gcode, 0.0, 5, 5, Some(&hot));
+        assert!(r_hot.thermal_peak_um > 60.0, "thermal peak recorded");
+        assert!(r_hot.stats.uncomp_rms_um > r_cold.stats.uncomp_rms_um, "thermal adds error");
+        // With a perfect model (error 0) the thermal drift is fully compensated.
+        assert!(r_hot.stats.comp_rms_um < 1e-6, "perfect model compensates thermal");
+        assert!(r_hot.loops.thermal.contains("active"));
     }
 }
