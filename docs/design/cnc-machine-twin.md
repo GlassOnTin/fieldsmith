@@ -212,3 +212,49 @@ before the full chatter model lands. Phase 4 is gated on Ian's machine measureme
   collision against fixtures, not arcs (G2/G3 absent from this 2.5D job).
 - General-CAM import path (STEP/STL export exists; the import-and-verify gate is design).
 - This is a software design spike, not a machine-validated digital twin.
+
+## 12. Deflection compensation (Q16) — architecture + feasibility proof
+
+The machine twin's payoff: predict deformation and compensate the cut. The error budget splits by
+timescale/predictability — the dominant errors (tool deflection, machine compliance, thermal drift)
+are predictable/repeatable and thus compensable; chatter is dynamic/unstable and must be AVOIDED
+(SLD), not corrected.
+
+**Three nested loops (by speed):**
+1. **Pre-compensation (per toolpath, model-based):** predict deflection at each G-code point from the
+   V80 compliance map (position-dependent gantry sag) + tool-cantilever model (cut force × tool
+   compliance), offset the path by the inverse prediction. No sensors needed beyond a calibrated
+   model; a finish/spring pass mops up the residual. Biggest win (tool deflection is repeatable).
+2. **Thermal loop (seconds–minutes, thermistors):** spindle/gantry/bed/screw temperatures → empirical
+   thermal-error model → live work-offset update (`G10 L2`). Thermal time constants are minutes, so
+   the Duet keeps up. Kills the bed-scale drift (~69 µm/5 °C over 600 mm Al).
+3. **Deflection closure (capacitance probe):** measure actual spindle deflection vs prediction against
+   a thermally-stable carbon-fiber reference (near-zero CTE); correct the model. The rotating tool tip
+   can't be capacitance-sensed directly, so the dominant tool term stays model-based; the probe
+   validates the machine/spindle part. The reference frame must be independently supported/stiffer
+   than the machine (the real engineering, not the sensor).
+
+**The hard limit — the Duet can't do dynamic correction.** RepRapFirmware applies slow work-offset
+updates (G10, fine for thermal/quasi-static) but has NO kHz external position-override loop. A
+capacitance sensor's kHz bandwidth is unused unless a fast actuator (piezo tool holder) + real-time
+controller is added. On this Duet: compensate slow drift + repeatable deflection; avoid chatter.
+
+**Feasibility proof (cheapest-first, no hardware):**
+`examples/machinesim_compensation_feasibility.rs` runs the pre-compensation math on the real exokey
+clamp Op-1 toolpath (37336 moves). It models a "true" plant vs a deliberately miscalibrated
+compensation model (Kc −15%, epoxy-granite E −14%, tool E −10%, rail −10%) so the residual emerges
+from the mismatch (not circular). Result: predicted vertical error **uncompensated RMS 27.5 µm
+(max 44.6) → compensated RMS 1.7 µm (max 2.9), ~94% reduction**; helps most at the high-deflection
+full-depth contour points. Writes pre-compensated G-code (offset Z by −predicted deflection).
+
+**Residual floor (not removed by pre-compensation):** Duet microstep ~1.5 µm (1605 lead 5 mm / 200
+steps / 16 microsteps); backlash unmeasured (~10–50 µm typical hobby screw, RRF `M425` compensates
+once measured); the ~1.7 µm compensated RMS is the model-error residual. Real achievable compensated
+tolerance is backlash-floor-limited unless `M425` + better calibration. Plausible gain ±0.05 mm →
+±0.01–0.02 mm (toward ±0.005–0.01 mm with careful calibration).
+
+**Proof assumptions / not verified:** simulation only (no machine cut); Kc=900 MPa, epoxy-granite
+E=35 GPa, tool E=600 GPa / 2 mm / 10 mm stickout, rail 150 N/µm all assumed; simplified per-move
+engagement (real needs the stock model); Z-only compensation (V80 mapped C_z; X/Y not mapped);
+thermal + chatter not compensated here (separate loops). The dial-indicator test cut + thermistors
+(Ian's hardware, Tier 4) calibrate/validate the model next.
