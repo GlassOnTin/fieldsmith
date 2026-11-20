@@ -1,0 +1,214 @@
+# CNC machine-simulation architecture — a Duet digital twin for physics-coupled fabrication
+
+Status: **bounded design spike** (not implementation). Feasibility seed:
+`crates/fieldsmith-verify/examples/machinesim_duet_feasibility.rs` (geometric envelope/reach/feed
+verification of the exokey §4.2 clamp toolpath against a Duet plant model — runs, 9/9 checks pass).
+
+## 1. Scope decision and the creep boundary
+
+Ian's agreed scope: fieldsmith owns **physics-coupled, machine-specific fabrication** and **machine
+digital-twin simulation**. It does **not** become general-purpose CAM. The differentiator is the
+closed loop no standalone CAM tool has:
+
+```
+design (.fsm) → FEM (stress/deflection) → machine-aware toolpath → cut → measure → re-fit plant
+```
+
+The machine simulation is the novel core. General 3D CAM is delegated to established tools via the
+existing STEP/STL export.
+
+| Capability | fieldsmith owns | delegates (via STEP/STL) |
+| :-- | :-- | :-- |
+| Machine plant model + empirical fit | yes (the twin) | — |
+| Toolpath verification against the actual machine (envelope/reach/collision/feed/chatter) | yes (applies to any G-code, incl. delegated) | — |
+| FEM-coupled deflection / chatter / finish prediction | yes (uses the multiphysics engine) | — |
+| Focused 2.5D plate/profile toolpath (exokey clamp plates) | yes (build on `generate_fr4_gcode.py`) | — |
+| Duet G-code post (RepRapFirmware dialect) | yes | — |
+| General 3D surfacing, adaptive clearing, rest machining, multi-axis, tool-library mgmt | no | Fusion 360 / FreeCAD Path / Estlcam / Kiri:Moto |
+
+The boundary is clean: fieldsmith generates focused 2.5D prismatic/plate paths itself; for general
+3D it exports STEP/STL and **imports + verifies** the external G-code against the machine twin. The
+twin + verification + FEM-coupling is sovereign regardless of where the toolpath came from. This is
+the anti-creep rule: never grow a general 3D CAM engine; grow the machine physics + verification.
+
+## 2. Architecture (layers)
+
+Proposed crate `fieldsmith-machine` (seed types already in the feasibility example), depending on
+`fieldsmith-solve` (FEM/modal) and `fieldsmith-doc` (.fsm). Five layers:
+
+1. **Machine plant** (`MachinePlant`): the Duet as a fitted plant — kinematics, work envelope, axis
+   dynamics + structural rigidity + backlash + damping, spindle, tool. Datasheet-known parameters
+   plus empirically-fitted closure parameters (mirrors anisoptera's fitted aircraft plant).
+2. **Toolpath** (`Toolpath`): G-code parse (RepRapFirmware dialect) into moves; the focused 2.5D
+   generator produces it, or external CAM G-code is imported.
+3. **Verification** (`verify`): envelope/reach/collision, feed/accel limits, Z/clearance, tool match,
+   rigidity-aware feed margin, chatter stability margin. Geometric core is the feasibility proof.
+4. **FEM-coupled prediction** (`predict`): cut-force model → machine + workpiece deflection → chatter
+   stability lobes → predicted accuracy / surface finish → feed optimization. Uses `fieldsmith-solve`.
+5. **Empirical closure** (`fit`): simulate a cut → measure (probe heightmap / test-cut metrology) →
+   fit the plant's closure parameters → re-simulate. Pass 0 (datasheet) → Pass 1 → 2 → 3, like
+   anisoptera's sim-to-real passes, with a machine-readable metrics file + a sim-to-real report.
+
+## 3. Machine plant data model (the fitted plant)
+
+JSON-serializable, mirroring `anisoptera/sim/models/anisoptera_lr4.json` (physical params + fitted
+dynamics + per-axis asymmetry + a fit-pass tag). Rust seed (in the feasibility example):
+
+```rust
+struct MachinePlant {
+    name, firmware, kinematics,         // "Duet 2 WiFi", "RepRapFirmware 3.6", "Cartesian gantry"
+    axes: [Axis; 3],                    // X, Y, Z
+    spindle: Spindle, tool: Tool,
+    z_probe_puck_mm, z_safe_mm,
+    fit_pass: u32,                      // 0 = datasheet/analytical; 1..n = empirical closure
+}
+struct Axis {
+    name, min_mm, max_mm,               // travel envelope (config.g M208)
+    feed_max_mm_min, rapid_max_mm_min,  // dynamics (config.g M203/M566)
+    stiffness_n_per_mm,                 // FITTED: structural rigidity (frame+gantry+ballscrew)
+    backlash_mm,                        // FITTED: reversal lost motion
+    damping_ratio,                      // FITTED: modal damping (chatter FRF)
+}
+struct Spindle { rpm_max, power_kw, runout_um /* FITTED */ }
+struct Tool { diameter_mm, flutes, material }
+```
+
+**Datasheet vs measured parameters** (the empirical-closure split):
+
+| Parameter | Source | Notes |
+| :-- | :-- | :-- |
+| Envelope X/Y/Z travel | datasheet (`config.g` M208) | Duet 450 × 320 × 100 mm |
+| Feed/rapid/accel limits | datasheet (M203/M566) | exokey verified: XY 420, plunge 110, helix 260, rapid 2200 mm/min |
+| Spindle power/RPM range | datasheet | HTCNC 4.0KWS1 VFD, 4 kW, ~24000 RPM max; job runs 14000 |
+| Z touch-puck height | measured once | 18.95 mm probe puck |
+| Axis stiffness N/mm | **FITTED** | datasheet unavailable for a hobby gantry; fit from cut-deflection tests |
+| Backlash mm | **FITTED** | measure reversal lost motion (dial indicator / probe) |
+| Modal damping / FRF | **FITTED** | tap-test or cut-test identification; feeds chatter SLD |
+| Spindle runout µm | **FITTED** | measure tool-tip runout |
+| Cutting energy Kc (G10/Al) | **FITTED** | specific cutting energy from cut-force / power measurement |
+
+The Duet is a **low-rigidity hobby gantry** — rigidity/backlash/chatter dominate accuracy, so the
+fitted closure parameters are where the value is, not the datasheet envelope. The wet bath
+(submerged 2–3 mm) changes cooling/chip evacuation and must be a plant flag affecting the cut model.
+
+## 4. Toolpath verification against the actual machine
+
+`verify(plant, toolpath, stock)` returns a `VerificationReport` of checks. The feasibility proof
+implements the geometric core (9 checks, all pass on the exokey clamp Op-1):
+
+- Envelope/reach per axis (tool-center bounds within travel).
+- Tool reach + contour sweep (center within travel; contour milling sweeps ±tool radius beyond the
+  part edge — a stock-placement margin constraint, not a toolpath error).
+- Cutting feed ≤ axis max; rapid ≤ axis max.
+- Z cuts through stock; safe-Z clearance reached; spindle RPM within range.
+
+The implementation adds: collision check (tool/holder vs stock/fixtures/clamps, swept-volume),
+rigidity-aware feed margin (reduce feed where predicted deflection exceeds tolerance), and chatter
+stability margin (depth-of-cut/RPM inside the stable lobe). Verification applies equally to
+fieldsmith-generated and delegated-CAM G-code — it is the sovereign gate before any cut.
+
+## 5. FEM-coupled prediction (the unique value)
+
+Standalone CAM has no physics coupling. fieldsmith's multiphysics engine gives:
+
+1. **Cut-force model.** Chip load (feed/tooth × radial/axial engagement) × specific cutting energy
+   Kc(material) → instantaneous Fx, Fy, Fz at the tool tip. Kc(G10) and Kc(Al) are fitted closure
+   parameters. The 2.5D clamp job (helical sockets, pocket milling, profile contours) has known
+   engagement per move, so the force is computable per move.
+2. **Machine deflection.** Tool-tip displacement under cut force. Reduced-order: `δ = F / k_machine`
+   with `k_machine` the fitted axis stiffness; refined by a FEM model of the gantry/spindle structure
+   (fieldsmith structural solve) giving the directional compliance matrix. Predicts positional
+   accuracy error vs the programmed path.
+3. **Chatter stability lobes (SLD).** Regenerative chatter theory (Tlusty/Altintas): the oriented
+   tool-tip FRF (frequency response function) from a **fieldsmith modal analysis** of the machine
+   structure + fitted damping → stability lobes (stable depth-of-cut vs spindle RPM). The job's
+   14000 RPM / 2 mm tool / G10 engagement is checked against the SLD; feeds/depth optimized to stay
+   in a stable lobe. This is the headline capability standalone CAM lacks.
+4. **Workpiece deflection.** The clamp plate (thin 2 mm G10) under cut force via the existing
+   `analyse` — thin-plate deflection affects accuracy and is coupled to the machine deflection.
+5. **Prediction output.** `Prediction { deflection_mm, chatter_margin, surface_finish_Ra,
+   accuracy_error }` → feed/depth optimization that respects both accuracy and stability.
+
+The machine FRF + workpiece FEM share the same solver infrastructure fieldsmith already ships
+(structural + modal). The novelty is applying it to the machine tool itself, fitted to the real Duet.
+
+## 6. Integration with the design → FEM → toolpath loop
+
+```
+.fsm validated geometry (V77 clamp)
+   → focused 2.5D toolpath (build on exokey generate_fr4_gcode.py / fr4_cnc.py)
+   → machine-aware verification + FEM-coupled feed optimization (fieldsmith-machine)
+   → Duet G-code post (RepRapFirmware dialect, wet-bath, single-tool)
+   → cut → probe/metrology → re-fit plant (empirical closure)
+```
+
+The exokey generator already back-simulates a 2.5D heightmap + feature metrology
+(`simulate_heightmap`, `verify_fr4_gcode`: socket/M3/pocket/slot/tab checks). fieldsmith-machine
+**builds on** that geometric back-sim and adds the physics layer (deflection/chatter/finish) it lacks.
+The focused export is 2.5D plate/profile (the clamp plates); general 3D goes out via STEP/STL to
+external CAM and the resulting G-code comes back through the same verification gate.
+
+## 7. Empirical closure loop (mirror anisoptera)
+
+anisoptera fitted its aircraft plant in passes (Pass 1 analytical → Pass 2 normalization-corrected →
+Pass 3 fitted), validated by a closed-loop sim-to-real report + machine-readable metrics
+(`sim_to_real_metrics.json`). The Duet twin mirrors this:
+
+- **Pass 0 (this spike):** datasheet/analytical plant; geometric verification only.
+- **Pass 1:** cut a test feature, probe the heightmap / measure metrology, fit stiffness + backlash
+  from the deflection/reversal residual; fit Kc from spindle power / cut force.
+- **Pass 2:** tap-test or cut-test the tool-tip FRF, fit damping, build the SLD; correct structural
+  gaps the way anisoptera Pass 2 exposed the slew-limiter / normalization gaps.
+- **Pass 3:** closed-loop validate predicted vs measured accuracy/finish across the clamp job; emit a
+  `machine_sim_to_real_metrics.json` + report. Re-fit on machine changes (tool wear, belt tension).
+
+Measurement is **Tier 4 (Ian, machine operation)** — out of scope for this software spike; the fitted
+parameters are placeholders (`NaN`) until measured.
+
+## 8. Feasibility result (this spike)
+
+`machinesim_duet_feasibility.rs` models the Duet datasheet plant and verifies the exokey §4.2 clamp
+Op-1 toolpath (37336 moves, 14000 RPM). It reproduces the exokey manifest bounds exactly
+(X 0–176.8, Y 0–160, Z −2.15–15 mm) and passes 9/9 geometric checks: envelope/reach (X/Y/Z), tool
+reach + contour sweep, cut feed ≤ 420, rapid ≤ 2200, Z through 2 mm stock, spindle ≤ 24000 RPM,
+safe-Z reached. This proves the machine-model + toolpath-verification core works on the real clamp
+toolpath. The FEM-coupled physics layer is stubbed (clearly marked not-implemented).
+
+## 9. Effort estimate (implementation, after this spike)
+
+| Phase | Scope | Estimate |
+| :-- | :-- | :-- |
+| 1 | Machine plant data model + G-code parser + envelope/reach/collision verification (the seed, hardened) | 1–2 wk |
+| 2 | Rigidity-aware feed optimization + lumped deflection model + cut-force model | 1–2 wk |
+| 3 | FEM machine modal FRF + chatter SLD + workpiece deflection coupling | 3–4 wk |
+| 4 | Empirical closure loop (measure → fit → re-sim; needs Tier-4 machine data) | 2–3 wk |
+| 5 | Duet G-code post + workbench/UI integration + general-CAM import gate | 2 wk |
+| **Total** | full physics-coupled machine twin | **~9–13 wk** |
+
+The verification core (phase 1) is independently useful and is the feasibility seed; value accrues
+before the full chatter model lands. Phase 4 is gated on Ian's machine measurements (Tier 4).
+
+## 10. Risks
+
+- **Parameter identification needs the physical machine** (Tier 4). No machine ops in this spike;
+  rigidity/backlash/FRF/Kc are placeholders. The twin is only as good as the fit (anisoptera needed
+  3 passes and exposed structural gaps).
+- **Low-rigidity hobby gantry:** deflection/chatter may dominate; the model must capture the soft
+  structure honestly or predictions mislead. A wrong SLD is worse than none.
+- **Chatter FRF accuracy** is hard (boundary conditions, tool-holder joint damping); tap-test +
+  cut-test identification needed, not just FEM.
+- **Wet-bath machining** changes cutting mechanics/cooling; the cut model must account for submersion.
+- **Creep into general CAM:** the boundary (§1) must hold; the temptation to add 3D surfacing is the
+  feature-creep failure mode. Keep delegating general 3D via STEP/STL.
+- **G-code dialect coverage:** RepRapFirmware specifics (G10 work offsets, M3/M5 spindle, G54,
+  coordinate systems) need correct parsing; the seed handles the exokey subset, not all RRF.
+
+## 11. What is not verified
+
+- The fitted rigidity/backlash/damping/runout/Kc parameters (no machine measurement, Tier 4).
+- The FEM-coupled deflection/chatter/finish prediction (design only; stubbed in the proof).
+- The empirical closure loop (needs a real cut + measure + fit).
+- The feasibility proof verifies geometry only (envelope/reach/feed/Z/tool), not physics, not
+  collision against fixtures, not arcs (G2/G3 absent from this 2.5D job).
+- General-CAM import path (STEP/STL export exists; the import-and-verify gate is design).
+- This is a software design spike, not a machine-validated digital twin.

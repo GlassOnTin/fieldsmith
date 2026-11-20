@@ -1,0 +1,544 @@
+{
+  "design_standard": "Svalboard Lightly Hand-Worn Mount \u00a74.2 Double-Ball G10 Dogbone + \u00a74.4 Option-B Tab",
+  "stock_thickness_mm": 2.0,
+  "hands": 1,
+  "sheet_size_mm": [
+    190.0,
+    145.0
+  ],
+  "geometry_spec_mm": {
+    "dogbone_width_mm": 10.0,
+    "end_radius_mm": 5.0,
+    "pitches_mm": [
+      14.0,
+      18.0
+    ],
+    "overall_lengths_mm": [
+      24.0,
+      28.0
+    ],
+    "socket_through_hole_dia_mm": 3.6,
+    "center_m3_hole_dia_mm": 3.2,
+    "square_nut_pocket_mm": [
+      5.6,
+      5.6,
+      1.0
+    ]
+  },
+  "tools": {
+    "op0_and_op1_required": "dia 2.00 mm diamond-cut flat carbide endmill (14000 RPM)",
+    "op2_optional": "dia 3.175 mm 90-deg carbide chamfer mill (12000 RPM)"
+  },
+  "part_count": 29,
+  "verification": {
+    "passed": true,
+    "socket_checks": 48,
+    "m3_hole_checks": 29,
+    "nut_pocket_checks": 17,
+    "slot_checks": 5,
+    "tab_checks": 29,
+    "op1_bounds_mm": [
+      0.0,
+      0.0,
+      -2.15,
+      176.8,
+      160.0,
+      15.0
+    ]
+  },
+  "parts": [
+    {
+      "part_id": "c14mm_01_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        25.0,
+        18.0
+      ],
+      "bbox_mm": [
+        13.0,
+        13.0,
+        37.0,
+        23.0
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_01_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        55.2,
+        18.0
+      ],
+      "bbox_mm": [
+        43.2,
+        13.0,
+        67.2,
+        23.0
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_02_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        85.4,
+        18.0
+      ],
+      "bbox_mm": [
+        73.4,
+        13.0,
+        97.4,
+        23.0
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_02_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        115.6,
+        18.0
+      ],
+      "bbox_mm": [
+        103.6,
+        13.0,
+        127.6,
+        23.0
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_03_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        145.8,
+        18.0
+      ],
+      "bbox_mm": [
+        133.8,
+        13.0,
+        157.8,
+        23.0
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_03_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        25.0,
+        34.2
+      ],
+      "bbox_mm": [
+        13.0,
+        29.2,
+        37.0,
+        39.2
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_04_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        55.2,
+        34.2
+      ],
+      "bbox_mm": [
+        43.2,
+        29.2,
+        67.2,
+        39.2
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_04_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        85.4,
+        34.2
+      ],
+      "bbox_mm": [
+        73.4,
+        29.2,
+        97.4,
+        39.2
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_05_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        115.6,
+        34.2
+      ],
+      "bbox_mm": [
+        103.6,
+        29.2,
+        127.6,
+        39.2
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_05_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        145.8,
+        34.2
+      ],
+      "bbox_mm": [
+        133.8,
+        29.2,
+        157.8,
+        39.2
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_06_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        25.0,
+        50.4
+      ],
+      "bbox_mm": [
+        13.0,
+        45.4,
+        37.0,
+        55.4
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_06_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        55.2,
+        50.4
+      ],
+      "bbox_mm": [
+        43.2,
+        45.4,
+        67.2,
+        55.4
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_07_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        85.4,
+        50.4
+      ],
+      "bbox_mm": [
+        73.4,
+        45.4,
+        97.4,
+        55.4
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_07_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        115.6,
+        50.4
+      ],
+      "bbox_mm": [
+        103.6,
+        45.4,
+        127.6,
+        55.4
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c14mm_08_driven",
+      "family": "clamp_14mm",
+      "role": "driven",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        145.8,
+        50.4
+      ],
+      "bbox_mm": [
+        133.8,
+        45.4,
+        157.8,
+        55.4
+      ],
+      "notes": "\u00a74.2 14mm pitch Driven Plate (24x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c14mm_08_nut",
+      "family": "clamp_14mm",
+      "role": "nut",
+      "pitch_mm": 14.0,
+      "origin_mm": [
+        25.0,
+        66.6
+      ],
+      "bbox_mm": [
+        13.0,
+        61.6,
+        37.0,
+        71.6
+      ],
+      "notes": "\u00a74.2 14mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c18mm_01_driven",
+      "family": "clamp_18mm",
+      "role": "driven",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        57.2,
+        66.6
+      ],
+      "bbox_mm": [
+        43.2,
+        61.6,
+        71.2,
+        71.6
+      ],
+      "notes": "\u00a74.2 18mm pitch Driven Plate (28x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c18mm_01_nut",
+      "family": "clamp_18mm",
+      "role": "nut",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        91.4,
+        66.6
+      ],
+      "bbox_mm": [
+        77.4,
+        61.6,
+        105.4,
+        71.6
+      ],
+      "notes": "\u00a74.2 18mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c18mm_02_driven",
+      "family": "clamp_18mm",
+      "role": "driven",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        125.6,
+        66.6
+      ],
+      "bbox_mm": [
+        111.6,
+        61.6,
+        139.6,
+        71.6
+      ],
+      "notes": "\u00a74.2 18mm pitch Driven Plate (28x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c18mm_02_nut",
+      "family": "clamp_18mm",
+      "role": "nut",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        159.8,
+        66.6
+      ],
+      "bbox_mm": [
+        145.8,
+        61.6,
+        173.8,
+        71.6
+      ],
+      "notes": "\u00a74.2 18mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c18mm_03_driven",
+      "family": "clamp_18mm",
+      "role": "driven",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        27.0,
+        82.8
+      ],
+      "bbox_mm": [
+        13.0,
+        77.8,
+        41.0,
+        87.8
+      ],
+      "notes": "\u00a74.2 18mm pitch Driven Plate (28x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c18mm_03_nut",
+      "family": "clamp_18mm",
+      "role": "nut",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        61.2,
+        82.8
+      ],
+      "bbox_mm": [
+        47.2,
+        77.8,
+        75.2,
+        87.8
+      ],
+      "notes": "\u00a74.2 18mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "c18mm_04_driven",
+      "family": "clamp_18mm",
+      "role": "driven",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        95.4,
+        82.8
+      ],
+      "bbox_mm": [
+        81.4,
+        77.8,
+        109.4,
+        87.8
+      ],
+      "notes": "\u00a74.2 18mm pitch Driven Plate (28x10mm, 3.60 sockets, 3.20 M3)"
+    },
+    {
+      "part_id": "c18mm_04_nut",
+      "family": "clamp_18mm",
+      "role": "nut",
+      "pitch_mm": 18.0,
+      "origin_mm": [
+        129.6,
+        82.8
+      ],
+      "bbox_mm": [
+        115.6,
+        77.8,
+        143.6,
+        87.8
+      ],
+      "notes": "\u00a74.2 18mm pitch Nut Plate (+5.6x5.6x1.00mm M3 square-nut pocket)"
+    },
+    {
+      "part_id": "term_tab_01",
+      "family": "terminal_tab",
+      "role": "tab",
+      "pitch_mm": 16.0,
+      "origin_mm": [
+        162.8,
+        82.8
+      ],
+      "bbox_mm": [
+        149.8,
+        77.8,
+        175.8,
+        87.8
+      ],
+      "notes": "\u00a74.4 Option-B Svalboard tower adapter tab (YA-0562 M3 nut seat + 3.2x10mm slide slot)"
+    },
+    {
+      "part_id": "term_tab_02",
+      "family": "terminal_tab",
+      "role": "tab",
+      "pitch_mm": 16.0,
+      "origin_mm": [
+        26.0,
+        99.0
+      ],
+      "bbox_mm": [
+        13.0,
+        94.0,
+        39.0,
+        104.0
+      ],
+      "notes": "\u00a74.4 Option-B Svalboard tower adapter tab (YA-0562 M3 nut seat + 3.2x10mm slide slot)"
+    },
+    {
+      "part_id": "term_tab_03",
+      "family": "terminal_tab",
+      "role": "tab",
+      "pitch_mm": 16.0,
+      "origin_mm": [
+        58.2,
+        99.0
+      ],
+      "bbox_mm": [
+        45.2,
+        94.0,
+        71.2,
+        104.0
+      ],
+      "notes": "\u00a74.4 Option-B Svalboard tower adapter tab (YA-0562 M3 nut seat + 3.2x10mm slide slot)"
+    },
+    {
+      "part_id": "term_tab_04",
+      "family": "terminal_tab",
+      "role": "tab",
+      "pitch_mm": 16.0,
+      "origin_mm": [
+        90.4,
+        99.0
+      ],
+      "bbox_mm": [
+        77.4,
+        94.0,
+        103.4,
+        104.0
+      ],
+      "notes": "\u00a74.4 Option-B Svalboard tower adapter tab (YA-0562 M3 nut seat + 3.2x10mm slide slot)"
+    },
+    {
+      "part_id": "term_tab_05",
+      "family": "terminal_tab",
+      "role": "tab",
+      "pitch_mm": 16.0,
+      "origin_mm": [
+        122.6,
+        99.0
+      ],
+      "bbox_mm": [
+        109.6,
+        94.0,
+        135.6,
+        104.0
+      ],
+      "notes": "\u00a74.4 Option-B Svalboard tower adapter tab (YA-0562 M3 nut seat + 3.2x10mm slide slot)"
+    }
+  ]
+}
