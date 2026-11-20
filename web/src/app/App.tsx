@@ -21,6 +21,7 @@ import {
   openCoordMappingModal,
   openFixingsCatalogueModal,
   openFreeSurfaceModal,
+  openMachineTwinWorkbenchModal,
   openSketchWorkbenchModal,
   toggleTutorialsDrawer,
 } from './modal-launchers';
@@ -201,6 +202,14 @@ function ViewTools() {
               <Icon.antenna />
             </button>
           )}
+          <button
+            class={`btn icon ${ui.machineTwinOpen ? 'on' : ''}`}
+            data-testid="hud-open-machine-twin"
+            title="CNC Machine Twin — machine model + deflection compensation (rigidity map, residual)"
+            onClick={() => openMachineTwinWorkbenchModal()}
+          >
+            <span style={{ fontWeight: 700, fontSize: '11px' }}>🏭</span>
+          </button>
           {matchedCoupledSystemIdForDoc(store.doc, ui.tutorialSheetId) && (
             <button
               class={`btn icon ${ui.systemsOpen ? 'on' : ''}`}
@@ -934,6 +943,10 @@ export function App() {
       <LazyMount
         active={ui.antennaOpen}
         load={() => import('./AntennaWorkbench').then((m) => m.AntennaWorkbenchModal)}
+      />
+      <LazyMount
+        active={ui.machineTwinOpen}
+        load={() => import('./machine-twin/MachineTwinWorkbench').then((m) => m.MachineTwinWorkbenchModal)}
       />
       <LazyMount
         active={ui.channelProfileOpen}

@@ -22,6 +22,7 @@ import java.io.File
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private var serverPort: Int = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
         val boundPort = FieldsmithNativeBridge.startLocalServer(18789).let {
             if (it > 0) it else FieldsmithNativeBridge.startLocalServer(0)
         }
+        serverPort = boundPort
 
         webView = WebView(this).apply {
             settings.apply {
@@ -128,8 +130,30 @@ class MainActivity : Activity() {
             webView.clearCache(true)
         }
         if (boundPort > 0) {
-            webView.loadUrl("http://127.0.0.1:$boundPort/")
+            webView.loadUrl(urlForIntent(intent))
         }
+    }
+
+    /// singleTask relaunches deliver a new VIEW intent here; forward the deep link into the WebView.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (serverPort > 0 && ::webView.isInitialized) {
+            webView.loadUrl(urlForIntent(intent))
+        }
+    }
+
+    /// Map a `fieldsmith://machine-twin/<preset>` deep link (mirrors the ui:// resource pattern) to
+    /// the loopback web URL with the `?machine-twin=<preset>` query param the web app understands.
+    /// Any other intent loads the app root.
+    private fun urlForIntent(intent: Intent?): String {
+        val root = "http://127.0.0.1:$serverPort/"
+        val data = intent?.data ?: return root
+        if (data.scheme == "fieldsmith" && data.host == "machine-twin") {
+            val preset = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() } ?: "exokey-clamp"
+            return "$root?machine-twin=$preset"
+        }
+        return root
     }
 
     private fun extractBundledAssetsIfNeeded(assetPrefix: String, destDir: File) {

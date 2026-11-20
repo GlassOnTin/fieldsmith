@@ -27,6 +27,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Deep link: fieldsmith://machine-twin/<preset> opens the Machine Twin workbench
+                 (mirrors the ui:// resource pattern; web equivalent ?machine-twin=<preset>). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="fieldsmith" android:host="machine-twin" />
+            </intent-filter>
         </activity>
     </application>
 

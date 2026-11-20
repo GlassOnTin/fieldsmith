@@ -17,6 +17,7 @@ import {
   openCoordMappingModal,
   openFixingsCatalogueModal,
   openFreeSurfaceModal,
+  openMachineTwinWorkbenchModal,
   openSketchWorkbenchModal,
   toggleTutorialsDrawer,
 } from './modal-launchers';
@@ -456,6 +457,7 @@ export function commands(): Command[] {
             ui.sketchOpen ||
             ui.fixingsOpen ||
             ui.antennaOpen ||
+            ui.machineTwinOpen ||
             ui.channelProfileOpen ||
             ui.freeSurfaceOpen ||
             ui.coordMappingOpen ||
@@ -470,6 +472,7 @@ export function commands(): Command[] {
         if (ui.sketchOpen) return ui.set('sketchOpen', false);
         if (ui.fixingsOpen) return ui.set('fixingsOpen', false);
         if (ui.antennaOpen) return ui.set('antennaOpen', false);
+        if (ui.machineTwinOpen) return ui.set('machineTwinOpen', false);
         if (ui.channelProfileOpen) return ui.set('channelProfileOpen', false);
         if (ui.freeSurfaceOpen) return ui.set('freeSurfaceOpen', false);
         if (ui.coordMappingOpen) return ui.set('coordMappingOpen', false);
@@ -515,6 +518,12 @@ export function commands(): Command[] {
       group: 'Systems',
       label: 'Open RF Antenna VNA / Smith Chart Workbench…',
       run: () => openAntennaWorkbenchModal(),
+    },
+    {
+      id: 'machineTwin.open',
+      group: 'Systems',
+      label: 'Open CNC Machine Twin (machine model + deflection compensation)…',
+      run: () => openMachineTwinWorkbenchModal(),
     },
     {
       id: 'systems.open',

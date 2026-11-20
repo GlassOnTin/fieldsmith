@@ -25,7 +25,7 @@ shipped report number.
 | every V# cited in README.md / VISION.md has a shipped report | pass | 0 unshipped citations
 | every scripts/ path cited in README.md / VISION.md exists | pass | 3 citations, 0 dead
 | every V1–V<n> suite-range claim matches the shipped suite | pass | 6 range claims, 0 stale
-| docs-claim scan completed | pass | 80 shipped reports (max V80), 122 emitter sources, 32 claiming rows
+| docs-claim scan completed | pass | 80 shipped reports (max V80), 123 emitter sources, 32 claiming rows
 
 ## Limits
 

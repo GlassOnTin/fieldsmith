@@ -45,6 +45,14 @@ export function openChannelProfileModal(): void {
   ui.set('channelProfileOpen', true);
 }
 
+/// CNC Machine Twin workbench (machine model + deflection compensation). The LazyMount in App.tsx
+/// dynamically imports the component when machineTwinOpen turns true; the component loads the preset
+/// (machine plant + toolpath) on mount. Deep link ?machine-twin=<preset> sets the same ui state.
+export function openMachineTwinWorkbenchModal(preset = 'exokey-clamp'): void {
+  ui.set('machineTwinPreset', preset);
+  ui.set('machineTwinOpen', true);
+}
+
 export function toggleTutorialsDrawer(): void {
   if (ui.tutorialsOpen && ui.tutorialMinimised) {
     ui.set('tutorialMinimised', false);

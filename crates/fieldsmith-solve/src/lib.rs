@@ -25,6 +25,7 @@ pub mod coupled_system;
 pub mod dual;
 pub mod fixings;
 pub mod float_bath;
+pub mod machine;
 pub mod modal;
 pub mod ortho;
 pub mod p2;

@@ -258,3 +258,53 @@ E=35 GPa, tool E=600 GPa / 2 mm / 10 mm stickout, rail 150 N/µm all assumed; si
 engagement (real needs the stock model); Z-only compensation (V80 mapped C_z; X/Y not mapped);
 thermal + chatter not compensated here (separate loops). The dial-indicator test cut + thermistors
 (Ian's hardware, Tier 4) calibrate/validate the model next.
+
+## 13. Implemented feature: Machine Twin workbench + deep links (Ian's binding requirement)
+
+The V80/Q17 proofs are abstracted into a REUSABLE feature (not one-off scripts): a machine model +
+compensation engine, a visual setup + post-processing workbench, and short clickable deep links so
+Ian opens a link and SEES the model + results to validate with his physical intuition.
+
+**Engine (reusable, `crates/fieldsmith-solve/src/machine.rs`):** `MachinePlant` (serde JSON — ANY
+spec: beam `Section` solid/hollow/composite-box + materials, rails/screws/spindle, envelope) →
+`compliance_z_um_per_n(x,y)` position-dependent compliance, `compliance_map(nx,ny)` color-map grid,
+`modes()` estimates. `compensate(plant, tool, cutting, gcode, model_error_frac, …)` → per-point
+deflection field + pre-compensated G-code + residual stats + loop status. `duet_home_made()` is Ian's
+as-built spec as ONE instance; any other machine loads from JSON. Unit tests verify the V80 center
+compliance (~0.147 µm/N) + compensation error reduction.
+
+**WASM:** `machineTwinDefaultPlant()` + `solveMachineTwin(plantJson, toolJson, cuttingJson, gcode,
+modelError, nx, ny)` (`crates/fieldsmith-wasm/src/lib.rs`); TS wrappers + types in `web/src/doc/wasm.ts`.
+
+**Workbench (`web/src/app/machine-twin/MachineTwinWorkbench.tsx`):** lazy-mounted modal (LazyMount +
+modal-launchers pattern, zero initial-bundle cost). Views:
+- Setup: machine summary + editable epoxy-granite E / rail stiffness / Z-ram / spindle mass; tool
+  diameter/stickout/E; cutting Kc/ap/fz; model-error slider; toolpath file import; preset selector.
+- Post-processing: compliance color map over the envelope (canvas heatmap, center weakest);
+  deflection field (toolpath XY colored by |deflection|); residual map (colored by |residual|);
+  uncompensated-vs-compensated stats (RMS/max + % reduction); estimated modes table; three nested
+  loops status (pre-comp active, thermal/capacitance pending sensors); residual-floor note.
+- Live re-solve on any param change (analytical, fast). HUD button (🏭), command palette
+  `machineTwin.open`, Escape closes.
+
+**Deep-link scheme (mirrors ui://mutiny/*):**
+- Web (Chrome wasm): `<app-origin>/?machine-twin=<preset>` — the ui.ts initializer reads the query
+  param on load and auto-opens the workbench with the preset. **Concrete link for the exokey clamp:
+  `?machine-twin=exokey-clamp`** (e.g. `http://localhost:5173/?machine-twin=exokey-clamp` in dev, or
+  the deployed app origin). The preset loads Ian's Duet plant + the exokey §4.2 clamp Op-1 toolpath
+  (lazy-loaded ~1 MB G-code, kept out of the cold-load bundle).
+- Android app: `fieldsmith://machine-twin/exokey-clamp` — manifest VIEW/BROWSABLE intent-filter +
+  MainActivity.onNewIntent maps it to the loopback WebView URL `?machine-twin=exokey-clamp`
+  (singleTask already set). The resource-pattern URI `ui://fieldsmith/machine-twin/exokey-clamp`
+  mirrors the same preset path.
+
+**Success test:** Ian clicks the link → the workbench opens showing the compliance map (center
+weakest), the deflection field, the ~94% uncompensated→compensated residual reduction, modes, and
+loop status — his physical intuition validates the model visually.
+
+**Remaining effort (bounded, named):** full editable machine-spec UI (all beam sections/materials,
+not just the key params); a `.fsm machine`/`coupled machine_twin_v1` statement + CLI verb (gate-1 CLI
+leg; today reachable via the browser workbench + WASM); thermal + capacitance loop UI (sensors are
+Tier 4); X/Y deflection mapping (V80 mapped C_z only); full pixel-matrix entry + browser student
+subagent + MCP co-pilot passes (gates 2/5); https app-link (vs custom scheme) for Android. The engine
++ workbench + web/Android deep link + exokey preset are the working minimal feature.

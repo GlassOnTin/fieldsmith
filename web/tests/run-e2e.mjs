@@ -1,6 +1,6 @@
 // Headless browser checks: browser verification cases (V5, V16) and the scripted acceptance runs.
 //
-//   node tests/run-e2e.mjs [--headed] [--only v5|interior|bracket|shape|make|mesh|sweep|mobile|section|params|modes|convection|heatflux|profilesketch|gradedthermal|gradedresults|gradedyield|gradedbuckling|combinations|renderfail|pareto|tokens|focus|motion|formfocus|nativeaccent|scrollbar|textaccent|minibtn|veriftheme|minibtnaa|badge|letlifecycle|numinput|namefield|setupfields|docname|rename|regiondelete|selprune|sketchstart|sketchcut] [--screens DIR]
+//   node tests/run-e2e.mjs [--headed] [--only v5|interior|bracket|shape|make|mesh|sweep|mobile|section|params|modes|convection|heatflux|profilesketch|gradedthermal|gradedresults|gradedyield|gradedbuckling|combinations|renderfail|pareto|tokens|focus|motion|formfocus|nativeaccent|scrollbar|textaccent|minibtn|veriftheme|minibtnaa|badge|letlifecycle|numinput|namefield|setupfields|docname|rename|regiondelete|selprune|sketchstart|sketchcut|machinetwin] [--screens DIR]
 //
 // Starts a Vite dev server, drives Chromium with Playwright, writes docs/verification/V5.md,
 // docs/verification/V16.md, docs/verification/bracket-e2e.md, docs/verification/mesh-e2e.md,
@@ -59,6 +59,7 @@ import { regiondeleteTest } from './regiondelete.mjs';
 import { selpruneTest } from './selprune.mjs';
 import { sketchstartTest } from './sketchstart.mjs';
 import { sketchcutTest } from './sketchcut.mjs';
+import { machinetwinTest } from './machinetwin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -349,6 +350,11 @@ try {
   if (!only || only === 'sketchcut') {
     const ok = await sketchcutTest(browser, url, { screens, docsDir });
     console.log(`sketchcut test ${ok ? 'PASS' : 'FAIL'}`);
+    if (!ok) failed = true;
+  }
+  if (!only || only === 'machinetwin') {
+    const ok = await machinetwinTest(browser, url, { screens, docsDir });
+    console.log(`machinetwin test ${ok ? 'PASS' : 'FAIL'}`);
     if (!ok) failed = true;
   }
 } catch (e) {

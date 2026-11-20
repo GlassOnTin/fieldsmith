@@ -51,6 +51,10 @@ class Ui {
   fixingsOpen = false;
   /** Drone Dual-Band Antenna & VNA Smith Chart modal. */
   antennaOpen = false;
+  /** CNC Machine Twin (machine model + deflection compensation) workbench modal. Deep link:
+   *  `?machine-twin=<preset>` auto-opens it (e.g. ?machine-twin=exokey-clamp). */
+  machineTwinOpen = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('machine-twin');
+  machineTwinPreset = (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('machine-twin')) || 'exokey-clamp';
   /** General 1D SDF Channel Flow & Convection BC Operator modal. */
   channelProfileOpen = false;
   /** 3D Multi-Regime Free-Surface & Capillary Fluid (SPH) Workbench modal. */

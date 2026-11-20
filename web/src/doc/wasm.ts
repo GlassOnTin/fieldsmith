@@ -1348,6 +1348,66 @@ export function anchorDroneAntennaVnaWasm<TReport = unknown>(
   return JSON.parse(w.anchorDroneAntennaVna(JSON.stringify(spec), touchstoneText, maxIters));
 }
 
+// ---- Machine Twin (reusable CNC machine model + deflection compensation) ----
+
+export interface MachineSection {
+  kind: 'solid_box' | 'hollow_box' | 'composite_box';
+  w?: number; h?: number;
+  outer?: [number, number]; inner?: [number, number];
+  wall?: number; wall_e?: number; fill_e?: number; fill_rho?: number;
+}
+export interface MachineBeam {
+  length_mm: number; section: MachineSection; e_mpa: number; rho_g_cm3: number; count?: number;
+}
+export interface MachinePlant {
+  name: string;
+  envelope_mm: [number, number, number];
+  gantry: { x_bridge: MachineBeam; y_beams: MachineBeam; z_ram_stiffness_n_um: number };
+  rails: { stiffness_n_um: number; blocks_in_path: number };
+  screws: { root_dia_mm: number; length_mm: number; e_mpa: number };
+  spindle: { mass_kg: number; power_kw: number };
+}
+export interface MachineTool { diameter_mm: number; stickout_mm: number; e_mpa: number; flutes?: number }
+export interface MachineCutting {
+  kc_mpa: number; ap_mm: number; fz_mm: number; plunge_ap_mm: number; plunge_fz_mm: number;
+}
+export interface ComplianceMap {
+  nx: number; ny: number; envelope_mm: [number, number]; values: number[]; min: number; max: number;
+}
+export interface MachineMode { name: string; freq_hz: number; basis: string }
+export interface CompPoint { x: number; y: number; z: number; deflection_um: number; residual_um: number; cutting: boolean }
+export interface CompStats {
+  uncomp_rms_um: number; uncomp_max_um: number; comp_rms_um: number; comp_max_um: number;
+  improvement_pct: number; n_points: number; n_cutting: number;
+}
+export interface MachineTwinResult {
+  compliance_map: ComplianceMap;
+  modes: MachineMode[];
+  points: CompPoint[];
+  compensated_gcode: string;
+  stats: CompStats;
+  loops: { precomp: string; thermal: string; capacitance: string };
+  residual_floor_um: number;
+}
+
+export function machineTwinDefaultPlantWasm(): MachinePlant {
+  return JSON.parse(w.machineTwinDefaultPlant());
+}
+
+export function solveMachineTwinWasm(
+  plant: MachinePlant,
+  tool: MachineTool,
+  cutting: MachineCutting,
+  gcodeText: string,
+  modelErrorFrac = 0.15,
+  mapNx = 41,
+  mapNy = 41,
+): MachineTwinResult {
+  return JSON.parse(
+    w.solveMachineTwin(JSON.stringify(plant), JSON.stringify(tool), JSON.stringify(cutting), gcodeText, modelErrorFrac, mapNx, mapNy),
+  );
+}
+
 export interface SphFluidSpec {
   scenario: string;
   auto_switch_regime: boolean;

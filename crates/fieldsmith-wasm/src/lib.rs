@@ -2406,6 +2406,39 @@ pub fn parse_touchstone_vna_wasm(touchstone_text: &str) -> Result<String, JsValu
     to_json(&pts)
 }
 
+/// Default machine plant (Ian's as-built home-made Duet gantry, the V80 spec) as JSON, for the
+/// Machine Twin workbench setup view / deep-link preset.
+#[wasm_bindgen(js_name = machineTwinDefaultPlant)]
+pub fn machine_twin_default_plant() -> Result<String, JsValue> {
+    to_json(&fieldsmith_solve::machine::duet_home_made())
+}
+
+/// Solve the Machine Twin: a machine plant + tool + cutting params + toolpath G-code → position-
+/// dependent compliance map, estimated modes, per-point deflection field, pre-compensated G-code,
+/// and residual stats. `model_error_frac` is the compensation-model calibration uncertainty (e.g.
+/// 0.15) so the residual is model-accuracy-limited (honest simulation). Reusable for ANY machine
+/// spec / toolpath (docs/design/cnc-machine-twin.md).
+#[wasm_bindgen(js_name = solveMachineTwin)]
+pub fn solve_machine_twin(
+    plant_json: &str,
+    tool_json: &str,
+    cutting_json: &str,
+    gcode_text: &str,
+    model_error_frac: f64,
+    map_nx: usize,
+    map_ny: usize,
+) -> Result<String, JsValue> {
+    use fieldsmith_solve::machine::{compensate, Cutting, MachinePlant, ToolModel};
+    let plant: MachinePlant = serde_json::from_str(plant_json)
+        .map_err(|e| js_err(format!("invalid MachinePlant JSON: {e}")))?;
+    let tool: ToolModel = serde_json::from_str(tool_json)
+        .map_err(|e| js_err(format!("invalid ToolModel JSON: {e}")))?;
+    let cutting: Cutting = serde_json::from_str(cutting_json)
+        .map_err(|e| js_err(format!("invalid Cutting JSON: {e}")))?;
+    let result = compensate(&plant, &tool, &cutting, gcode_text, model_error_frac, map_nx, map_ny);
+    to_json(&result)
+}
+
 /// Compare a simulated dual-band antenna VNA report against an imported bench Touchstone
 /// (`.s1p`/`.s2p`) trace: per-band return loss / VSWR / impedance at target plus RMS `S₁₁`/`Γ`
 /// error over the overlapping sweep (the compare half of the T16 import → anchor → compare flow).
