@@ -8,6 +8,7 @@ pub mod declarative_system;
 pub mod fill;
 pub mod fsmz;
 pub mod import;
+pub mod machine_bridge;
 pub mod optimise;
 pub mod overhang;
 pub mod porous_hx;
@@ -209,6 +210,9 @@ pub struct Analysis {
     /// Solved 0D/1D declarative `system` profiles, 3D `section` extractions, and converged
     /// `objectives` when `doc.system_block` is `Some`.
     pub system: Option<declarative_system::DeclarativeSystemVisual>,
+    /// CNC machine digital-twin result (compliance map + modes + deflection field + pre-compensated
+    /// G-code + residual) when `doc.machine_block` is `Some`. Analytical, no FEM mesh required.
+    pub machine: Option<fieldsmith_solve::machine::CompensationResult>,
 }
 
 /// Problems the user can fix, reported in their words.
@@ -2297,6 +2301,16 @@ pub fn analyse_full(
     modes: Option<usize>,
     equilibrate: bool,
 ) -> Result<Analysis, SetupError> {
+    // Geometry-free machine sheet: a `machine` block with no part geometry solves the machine twin
+    // directly (analytical, no FEM mesh). Part+machine documents fall through to the FEM solve and
+    // attach the machine result below.
+    if let Some(mspec) = &doc.machine_block {
+        if doc.root.is_empty() {
+            let result = crate::machine_bridge::solve_machine(mspec).map_err(SetupError)?;
+            return Ok(machine_only_analysis(result));
+        }
+    }
+    let machine_spec = doc.machine_block.clone();
     let coupled_doc = crate::declarative_system::resolve_coupled_doc(doc)?;
     let (sys_resolved, system_visual) =
         crate::declarative_system::resolve_system_doc_and_visual(&coupled_doc)?;
@@ -2587,7 +2601,65 @@ pub fn analyse_full(
         modes: modal,
         transient,
         system: system_visual,
+        machine: machine_spec
+            .as_ref()
+            .and_then(|s| crate::machine_bridge::solve_machine(s).ok()),
     })
+}
+
+/// A minimal `Analysis` carrying only a machine-twin result (geometry-free `machine` sheet): empty
+/// FEM mesh/cases, the analytical machine result attached. Lets `.fsm machine` documents solve in
+/// both the CLI and the browser without part geometry.
+fn machine_only_analysis(result: fieldsmith_solve::machine::CompensationResult) -> Analysis {
+    Analysis {
+        mesh: P2Mesh::default(),
+        fixed: Vec::new(),
+        young: Vec::new(),
+        poisson: 0.0,
+        mass_g: 0.0,
+        yield_strength: 0.0,
+        yield_z: 0.0,
+        shear_z: 0.0,
+        build_angles: [0.0, 0.0],
+        best_build_angles: [0.0, 0.0],
+        min_peak_peel: 0.0,
+        worst_build_angles: [0.0, 0.0],
+        max_peak_peel: 0.0,
+        overhang: crate::overhang::OverhangReport {
+            build_axis: [0.0, 0.0, 1.0],
+            threshold_deg: 45.0,
+            total_area_mm2: 0.0,
+            overhang_area_mm2: 0.0,
+            overhang_fraction: 0.0,
+            max_overhang_deg: 0.0,
+            overhang_tris: 0,
+        },
+        cases: Vec::new(),
+        envelope: Vec::new(),
+        envelope_elem: Vec::new(),
+        peel_envelope_elem: Vec::new(),
+        surface: Vec::new(),
+        surface_owner: Vec::new(),
+        surface_region: Vec::new(),
+        region_facet_sets: Vec::new(),
+        provenance: Provenance {
+            elements: 0,
+            order: 2,
+            nodes: 0,
+            dofs: 0,
+            element_size: 0.0,
+            mesh_ms: 0.0,
+            solve_ms: 0.0,
+            thermal_ms: 0.0,
+            total_ms: 0.0,
+            quality: Default::default(),
+            iterations: 0,
+        },
+        modes: None,
+        transient: Vec::new(),
+        system: None,
+        machine: Some(result),
+    }
 }
 
 /// The document-driven entry: static cases, plus the first `doc.solve.modes` mode

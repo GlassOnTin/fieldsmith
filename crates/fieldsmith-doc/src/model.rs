@@ -78,6 +78,10 @@ pub struct Document {
     /// with Dual-Number AD and projected onto `.fsm` `let`s and 3D boundary conditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_block: Option<crate::system::DeclarativeSystem>,
+    /// Optional CNC machine digital-twin spec (`machine preset=… gcode="path"`), solved by the
+    /// reduced-order machine model + deflection pre-compensation engine in core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_block: Option<MachineSpec>,
 }
 
 impl Default for Document {
@@ -106,6 +110,7 @@ impl Default for Document {
             sketches: Vec::new(),
             sketch_features: Vec::new(),
             system_block: None,
+            machine_block: None,
         }
     }
 }
@@ -870,6 +875,50 @@ fn default_hx_cold_tin() -> f64 {
 }
 fn default_hx_pout_kpa() -> f64 {
     100.0
+}
+
+/// CNC machine digital-twin specification (`machine preset=… gcode="path"`). Carries a machine
+/// plant (by preset id or inline JSON), a toolpath, and compensation parameters. The doc crate is a
+/// leaf (cannot depend on fieldsmith-solve), so the plant/tool/cutting are JSON strings bridged to
+/// `fieldsmith_solve::machine` types in core. See docs/design/cnc-machine-twin.md.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MachineSpec {
+    /// Machine plant preset id resolved in core (e.g. `duet_home_made`).
+    #[serde(default = "default_machine_preset")]
+    pub preset: String,
+    /// Inline `MachinePlant` JSON overriding the preset (arbitrary machine specs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plant_json: Option<String>,
+    /// Toolpath G-code file path (read by the CLI / native host).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gcode_path: Option<String>,
+    /// Inline toolpath G-code text (browser .fsm solve, no filesystem).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gcode_text: Option<String>,
+    /// Inline `ToolModel` JSON (defaults to the workbench tool if absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_json: Option<String>,
+    /// Inline `Cutting` JSON (defaults to the workbench cutting params if absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting_json: Option<String>,
+    /// Inline `ThermalState` JSON for the thermal-drift compensation loop (simulated thermistors).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_json: Option<String>,
+    /// Compensation-model calibration uncertainty (residual is model-accuracy-limited).
+    #[serde(default = "default_machine_error")]
+    pub model_error_frac: f64,
+    /// Compliance-map grid resolution (nx = ny).
+    #[serde(default = "default_machine_map_n")]
+    pub map_n: usize,
+}
+fn default_machine_preset() -> String {
+    "duet_home_made".to_string()
+}
+fn default_machine_error() -> f64 {
+    0.15
+}
+fn default_machine_map_n() -> usize {
+    41
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

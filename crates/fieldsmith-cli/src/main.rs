@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use store::{Row, CSV_HEADER};
 
 const USAGE: &str =
-    "usage: fieldsmith <import|check|print|json|volume|glsl|solve|export> FILE [options]
+    "usage: fieldsmith <import|check|print|json|volume|glsl|solve|export|machine> FILE [options]
        fieldsmith costs
        fieldsmith api
 
@@ -39,6 +39,8 @@ const USAGE: &str =
   json    print the document as JSON
   volume  integrate the field volume   [--h <spacing mm>]
   glsl    print the generated preview shader
+  machine solve the CNC machine digital twin in a `machine` block (compliance map,
+          modes, deflection pre-compensation)   [--gcode <path>] [--out <compensated.gcode>]
   costs   print the record row(s) of the last rung run as the data/costs/
           CSV — a redaction preview: exactly what a contribution PR would
           add, writes nothing, shape-only fields only
@@ -227,6 +229,7 @@ fn run(args: &[String]) -> Result<(), String> {
     // the body would silently see an all-outside field.
     match cmd {
         "check" | "print" | "json" if !args.iter().any(|a| a == "--overhang") => {}
+        "machine" => {}
         _ => {
             let missing = missing_grids(&doc);
             if !missing.is_empty() {
@@ -651,6 +654,41 @@ fn run(args: &[String]) -> Result<(), String> {
                     }
                 }
                 print_system_summary(&a.system, false);
+            }
+            Ok(())
+        }
+        "machine" => {
+            let mspec = doc
+                .machine_block
+                .as_ref()
+                .ok_or("this document has no `machine` block (add `machine preset=duet_home_made gcode=\"path\"`)")?;
+            let mut spec = mspec.clone();
+            if let Some(g) = opt(args, "--gcode") {
+                spec.gcode_path = Some(g);
+                spec.gcode_text = None;
+            }
+            let r = fieldsmith_core::machine_bridge::solve_machine(&spec)?;
+            println!("Machine Twin: {} ({}×{} compliance grid)", spec.preset, r.compliance_map.nx, r.compliance_map.ny);
+            println!(
+                "  tool-point compliance: {:.3}–{:.3} µm/N (center weakest)",
+                r.compliance_map.min, r.compliance_map.max
+            );
+            for m in &r.modes {
+                println!("  mode: {} {:.0} Hz ({})", m.name, m.freq_hz, m.basis);
+            }
+            println!(
+                "  deflection: uncompensated RMS {:.1} µm (max {:.1}) → compensated RMS {:.1} µm (max {:.1}), {:.0}% reduction over {} cutting points",
+                r.stats.uncomp_rms_um, r.stats.uncomp_max_um, r.stats.comp_rms_um, r.stats.comp_max_um,
+                r.stats.improvement_pct, r.stats.n_cutting
+            );
+            println!(
+                "  loops: precomp [{}] thermal [{}] capacitance [{}]; residual floor ~{:.1} µm + backlash",
+                r.loops.precomp, r.loops.thermal, r.loops.capacitance, r.residual_floor_um
+            );
+            if let Some(out) = opt(args, "--out") {
+                std::fs::write(&out, &r.compensated_gcode)
+                    .map_err(|e| format!("cannot write '{out}': {e}"))?;
+                println!("  pre-compensated G-code written: {out}");
             }
             Ok(())
         }

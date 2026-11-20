@@ -702,6 +702,8 @@ struct AnalysisMeta {
     transient: Vec<fieldsmith_core::transient::TransientCaseReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     system: Option<fieldsmith_core::declarative_system::DeclarativeSystemVisual>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    machine: Option<fieldsmith_solve::machine::CompensationResult>,
 }
 
 /// One analysis, kept in wasm and queried through typed-array getters.
@@ -757,6 +759,7 @@ impl AnalysisOut {
             modes: self.a.modes.clone(),
             transient: self.a.transient.clone(),
             system: self.a.system.clone(),
+            machine: self.a.machine.clone(),
         })
     }
 

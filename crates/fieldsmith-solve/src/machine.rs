@@ -179,12 +179,25 @@ impl ToolModel {
     }
 }
 
+impl Default for ToolModel {
+    /// The workbench default tool: 2 mm carbide endmill, 10 mm stickout.
+    fn default() -> Self {
+        ToolModel { diameter_mm: 2.0, stickout_mm: 10.0, e_mpa: 600_000.0, flutes: 2 }
+    }
+}
+
 /// Cutting force parameters (specific cutting energy + engagement).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cutting {
     pub kc_mpa: f64,
     pub ap_mm: f64, pub fz_mm: f64, // lateral engagement
     pub plunge_ap_mm: f64, pub plunge_fz_mm: f64, // plunge/helix engagement
+}
+impl Default for Cutting {
+    /// The workbench default cutting params (Al 6061, light cut).
+    fn default() -> Self {
+        Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04 }
+    }
 }
 
 /// One compensated toolpath point.

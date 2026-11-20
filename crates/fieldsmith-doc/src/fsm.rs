@@ -970,6 +970,33 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
                 };
                 doc.coupled_system = Some(sys_id);
             }
+            "machine" => {
+                let mut a = c.attrs("machine", &let_scope(&doc))?;
+                let preset = a
+                    .string("preset")?
+                    .unwrap_or_else(|| "duet_home_made".to_string());
+                let plant_json = a.string("plant")?;
+                let gcode_path = a.string("gcode")?;
+                let gcode_text = a.string("gcode_inline")?;
+                let tool_json = a.string("tool")?;
+                let cutting_json = a.string("cutting")?;
+                let thermal_json = a.string("thermal")?;
+                let model_error_frac = a.num_or("model_error", 0.15)?;
+                let map_n = a.num_or("map_n", 41.0)? as usize;
+                doc.consumed.append(&mut a.consumed);
+                a.finish()?;
+                doc.machine_block = Some(crate::model::MachineSpec {
+                    preset,
+                    plant_json,
+                    gcode_path,
+                    gcode_text,
+                    tool_json,
+                    cutting_json,
+                    thermal_json,
+                    model_error_frac,
+                    map_n,
+                });
+            }
             "assert" => {
                 let label = match c.next() {
                     Some(Tok::Str(s) | Tok::Ident(s)) => s,
@@ -3651,6 +3678,35 @@ pub fn print(doc: &Document) -> String {
                 .any(|c| c.target == "hx" && c.attr == "pout")
         {
             line += &format!(" pout={}", p.num_for("hx", "pout", None, hx.pout_kpa));
+        }
+        let _ = writeln!(o, "{line}");
+    }
+    if let Some(m) = &doc.machine_block {
+        o.push('\n');
+        let mut line = format!("machine preset={}", id_tok(&m.preset));
+        if let Some(p) = &m.plant_json {
+            line += &format!(" plant={}", q(p));
+        }
+        if let Some(g) = &m.gcode_path {
+            line += &format!(" gcode={}", q(g));
+        }
+        if let Some(g) = &m.gcode_text {
+            line += &format!(" gcode_inline={}", q(g));
+        }
+        if let Some(t) = &m.tool_json {
+            line += &format!(" tool={}", q(t));
+        }
+        if let Some(c) = &m.cutting_json {
+            line += &format!(" cutting={}", q(c));
+        }
+        if let Some(t) = &m.thermal_json {
+            line += &format!(" thermal={}", q(t));
+        }
+        if (m.model_error_frac - 0.15).abs() > 1e-12 {
+            line += &format!(" model_error={}", n(m.model_error_frac));
+        }
+        if m.map_n != 41 {
+            line += &format!(" map_n={}", m.map_n);
         }
         let _ = writeln!(o, "{line}");
     }
