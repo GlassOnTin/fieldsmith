@@ -145,18 +145,13 @@ class MainActivity : Activity() {
 
     /// Map a `fieldsmith://machine-twin/<preset>` deep link (mirrors the ui:// resource pattern) to
     /// the loopback web URL with the `?machine-twin=<preset>` query param the web app understands.
-    /// Any other intent loads the app root.
+    /// Any other intent loads the app root. (No https app-link: it needs a project-owned domain +
+    /// assetlinks.json; see AndroidManifest.xml.)
     private fun urlForIntent(intent: Intent?): String {
         val root = "http://127.0.0.1:$serverPort/"
         val data = intent?.data ?: return root
-        // Custom scheme: fieldsmith://machine-twin/<preset> (preset is the first path segment).
         if (data.scheme == "fieldsmith" && data.host == "machine-twin") {
             val preset = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() } ?: "exokey-clamp"
-            return "$root?machine-twin=$preset"
-        }
-        // https app-link: https://fieldsmith.app/machine-twin/<preset> (preset is the last segment).
-        if (data.scheme == "https" && data.host == "fieldsmith.app" && data.pathSegments.firstOrNull() == "machine-twin") {
-            val preset = data.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() && it != "machine-twin" } ?: "exokey-clamp"
             return "$root?machine-twin=$preset"
         }
         return root

@@ -315,13 +315,17 @@ modal-launchers pattern, zero initial-bundle cost). Views:
   `?machine-twin=exokey-clamp`** (e.g. `http://localhost:5173/?machine-twin=exokey-clamp` in dev, or
   the deployed app origin). The preset loads Ian's Duet plant + the exokey §4.2 clamp Op-1 toolpath
   (lazy-loaded ~1 MB G-code, kept out of the cold-load bundle).
-- Android app: `fieldsmith://machine-twin/exokey-clamp` (custom scheme) AND
-  `https://fieldsmith.app/machine-twin/exokey-clamp` (https app-link) — manifest VIEW/BROWSABLE
-  intent-filters + MainActivity.urlForIntent map both to the loopback WebView URL
-  `?machine-twin=exokey-clamp` (singleTask already set). The https filter omits `autoVerify` until
-  `/.well-known/assetlinks.json` is hosted on the production domain (needs domain ownership), so the
-  link opens via the chooser meanwhile. The resource-pattern URI
+- Android app: `fieldsmith://machine-twin/exokey-clamp` (custom scheme) — manifest VIEW/BROWSABLE
+  intent-filter + MainActivity.urlForIntent map it to the loopback WebView URL
+  `?machine-twin=exokey-clamp` (singleTask already set). A custom scheme routes straight to the app
+  with no domain or autoVerify needed. The resource-pattern URI
   `ui://fieldsmith/machine-twin/exokey-clamp` mirrors the same preset path.
+- **https app-link: deferred (needs a project-owned domain).** An earlier draft declared
+  `https://fieldsmith.app/machine-twin/<preset>`, but `fieldsmith.app` is an unrelated third-party
+  site (a retail-PIM SPA), so the link opened in a browser and 404'd; no project web origin is hosted
+  yet either. An https app-link only works with a controlled domain hosting the SPA +
+  `/.well-known/assetlinks.json` for autoVerify — removed until that exists. The custom scheme above
+  is the working deep link meanwhile.
 
 **Success test:** Ian clicks the link → the workbench opens showing the compliance map (center
 weakest), the deflection field, the ~94% uncompensated→compensated residual reduction, modes, and
