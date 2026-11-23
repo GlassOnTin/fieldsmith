@@ -350,3 +350,48 @@ flash-tier browser student subagent + MCP co-pilot passes (REVIEW.md tier 1 — 
 the committed evidence is the scripted e2e + Rust MCP test). Backlash is unmeasured (RRF M425
 compensates once measured). The model is reduced-order beam-section + lumped joints (V80 ruled out
 machine-scale continuum FEM under the memory cap); compensation is model-accuracy-limited simulation.
+
+## 14. LLT metrology layer (planned — Tier 4 hardware, named not built)
+
+Ian's telecentric laser-line triangulation (LLT) sensor is the general metrology backbone for
+multistep machining, not just a tramming probe: part alignment / re-datum, stock verification,
+in-process inspection, and the "actual" measure leg of the compensation loop. A line profile per
+frame stitches into a dense 2.5D height map when the carriage sweeps; telecentric optics keep lateral
+scale constant across the standoff window (no perspective error), so fitted features give trustworthy
+centres for alignment.
+
+**Data path (sensor → companion → RRF).** LLT (laser line + telecentric camera) → profile frames
+(USB3/GigE) → companion computer (msi-z790 or a Pi, the BYOC worker) → RRF (Duet) over its HTTP API /
+the fieldsmith-mcp channel. The companion acquires profiles while RRF sweeps X/Y, stitches the height
+map, fits geometry, and writes back `G10 L2` (offset) + `G68` (rotation) or a compensated toolpath.
+RRF does not process profiles natively; all fitting lives in the companion — the same architecture as
+the MCP co-pilot / BYOC worker. The machine-twin engine (`fieldsmith-solve::machine`,
+`solve_machine_twin`) runs alongside as the predictor.
+
+**Calibration (sensor frame → machine frame).** Rigid carriage mount with offset (sx, sy, sz) from the
+spindle axis; calibrate against the **M6 fixture grid** (known 25 mm hole pattern) — fit measured hole
+centres, solve offset + mm/pixel scale + rotation. Tie height-map Z to machine Z via a `probez.g` touch
+at a reference; set Z to the sensor's nominal standoff before scanning (finite measurement window).
+
+**Alignment math (feature fit → G68/G10).** Extract feature edges from the height map; fit a circle
+(Kasa / least-squares) to a bore → centre + radius, or lines to edges → corner + angle. With two bore
+centres nominal (n1, n2) and measured (m1, m2): dθ = atan2(m2−m1) − atan2(n2−n1); t = m1 − R(dθ)·n1.
+Apply `G68 X.. Y.. R<dθ°>` about a reference + `G10 L2 P1 X<t_x> Y<t_y>`. One point gives translation
+only; two features give the full rigid transform. For multistep, scan Op-1 features after a
+flip / re-fixture and register Op-2 to where they actually are — the G10 clamp's ⌀3.60 sockets / M3
+holes are ideal registration features.
+
+**Machine-twin integration.** The height map is "actual" against the engine's predicted
+deflection / thermal → residual → refine compensation (the fitted-plant measure loop). The LLT is the
+metrology channel that closes loop ③ and seeds the fitted plant; the companion runs predictor + fitter
+as one co-pilot.
+
+**Bootstrapping.** The LLT mount parts (Al bracket, standoff Z-stage, tip/tilt adjust, cable strain
+relief) are themselves machined on this CNC using the fixture plate + M6 grid — the machine builds its
+own sensor, which then measures the parts the machine builds afterwards.
+
+**Hurdles (named).** (1) Reflective surfaced Al — triangulation needs diffuse return; pick blue-laser /
+confocal optics or a favourable angle and test on the actual finish (matte G10 reads well, shiny Al may
+not). (2) Standoff + finite window vs tall multistep parts. (3) Rigid mount + frame calibration.
+(4) VFD EMI on sensor cabling. **Sequencing:** tram now with DTI / BLTouch; bring the LLT online as the
+metrology layer next, calibrated against the tapped fixture grid.
