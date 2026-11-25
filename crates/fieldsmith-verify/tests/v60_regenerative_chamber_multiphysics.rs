@@ -284,15 +284,13 @@ fn v60c_regenerative_cooling_heatflux_convection_robin_conduction_and_thermoelas
     let c1 = (mu / (mu + lam)) * (c2 / (ri * ri));
 
     let u_r_ref = |r: f64| c1 * r + (c2 + gamma * alpha * f_int(r)) / r;
-    let s_rr_ref = |r: f64| {
-        2.0 * (mu + lam) * c1 - 2.0 * mu * (c2 + gamma * alpha * f_int(r)) / (r * r)
-    };
+    let s_rr_ref =
+        |r: f64| 2.0 * (mu + lam) * c1 - 2.0 * mu * (c2 + gamma * alpha * f_int(r)) / (r * r);
     let s_tt_ref = |r: f64| {
         2.0 * (mu + lam) * c1 + 2.0 * mu * (c2 + gamma * alpha * f_int(r)) / (r * r)
             - 2.0 * mu * gamma * alpha * dt_exact(r)
     };
-    let s_zz_ref =
-        |r: f64| 2.0 * lam * c1 - 2.0 * mu * gamma * alpha * dt_exact(r);
+    let s_zz_ref = |r: f64| 2.0 * lam * c1 - 2.0 * mu * gamma * alpha * dt_exact(r);
 
     // Algebraic anchor: traction-free inner and outer walls
     assert!(s_rr_ref(ri).abs() < 1e-10);
@@ -590,10 +588,26 @@ fn v60e_step_multi_solid_assembly_placement_and_volume() {
     assert_eq!(p0.open_edges, 0, "chamber_shell watertight");
     assert_eq!(p1.open_edges, 0, "throat_insert watertight");
 
-    let v0 = p0.step.as_ref().unwrap().volume.expect("analytic flux volume");
-    let v1 = p1.step.as_ref().unwrap().volume.expect("analytic flux volume");
-    assert!((v0 - 2000.0).abs() < 1e-6, "chamber volume = 2000 mm³, got {v0}");
-    assert!((v1 - 768.0).abs() < 1e-6, "insert volume = 768 mm³, got {v1}");
+    let v0 = p0
+        .step
+        .as_ref()
+        .unwrap()
+        .volume
+        .expect("analytic flux volume");
+    let v1 = p1
+        .step
+        .as_ref()
+        .unwrap()
+        .volume
+        .expect("analytic flux volume");
+    assert!(
+        (v0 - 2000.0).abs() < 1e-6,
+        "chamber volume = 2000 mm³, got {v0}"
+    );
+    assert!(
+        (v1 - 768.0).abs() < 1e-6,
+        "insert volume = 768 mm³, got {v1}"
+    );
 
     // Verify `throat_insert` bbox is placed at X = [22, 30], Y = [0, 12], Z = [0, 8] mm:
     assert!(

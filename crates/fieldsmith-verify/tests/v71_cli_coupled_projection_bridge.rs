@@ -11,20 +11,34 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 
 fn read_example(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(rel);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
 fn let_val(doc: &Document, name: &str) -> f64 {
-    doc.lets.iter().find(|l| l.name == name).map(|l| l.value).unwrap_or(f64::NAN)
+    doc.lets
+        .iter()
+        .find(|l| l.name == name)
+        .map(|l| l.value)
+        .unwrap_or(f64::NAN)
 }
 
 fn temp_expr(doc: &Document, id: &str) -> String {
-    doc.temperatures.iter().find(|t| t.id == id).and_then(|t| t.expr.clone()).unwrap_or_default()
+    doc.temperatures
+        .iter()
+        .find(|t| t.id == id)
+        .and_then(|t| t.expr.clone())
+        .unwrap_or_default()
 }
 
 fn flux_expr(doc: &Document, id: &str) -> String {
-    doc.heat_fluxes.iter().find(|t| t.id == id).and_then(|t| t.expr.clone()).unwrap_or_default()
+    doc.heat_fluxes
+        .iter()
+        .find(|t| t.id == id)
+        .and_then(|t| t.expr.clone())
+        .unwrap_or_default()
 }
 
 /// Resolve a pack's static doc through the bridge, assert it projects to an owned doc, and that
@@ -32,11 +46,16 @@ fn flux_expr(doc: &Document, id: &str) -> String {
 fn check_pack(r: &mut Report, rel: &str, label: &str, expected: &[(&str, f64)]) -> Document {
     let raw = read_example(rel);
     let doc = fsm::parse(&raw).unwrap_or_else(|e| panic!("{label} parse: {e}"));
-    let res = resolve_coupled_doc(&doc).unwrap_or_else(|e| panic!("{label} resolve_coupled_doc: {e}"));
+    let res =
+        resolve_coupled_doc(&doc).unwrap_or_else(|e| panic!("{label} resolve_coupled_doc: {e}"));
     r.check(Check::absolute(
         &format!("{label} coupled doc projects to an owned twin"),
         1.0,
-        if matches!(res, Cow::Owned(_)) { 1.0 } else { 0.0 },
+        if matches!(res, Cow::Owned(_)) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -67,78 +86,168 @@ fn v71_report() {
     r.check(Check::absolute(
         "Plain doc returned borrowed (no projection)",
         1.0,
-        if matches!(pres, Cow::Borrowed(_)) { 1.0 } else { 0.0 },
+        if matches!(pres, Cow::Borrowed(_)) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Plain doc .fsm print byte-unchanged",
         1.0,
-        if fsm::print(&pres) == fsm::print(&pdoc) { 1.0 } else { 0.0 },
+        if fsm::print(&pres) == fsm::print(&pdoc) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     // Guard 2: a declarative `system`-block doc (A23) is returned borrowed (declarative pre-pass owns it).
-    let a23 = fsm::parse(&read_example("analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm")).expect("A23 parse");
+    let a23 = fsm::parse(&read_example(
+        "analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm",
+    ))
+    .expect("A23 parse");
     let ares = resolve_coupled_doc(&a23).expect("A23 resolve");
     r.check(Check::absolute(
         "Declarative system-block doc returned borrowed (no double projection)",
         1.0,
-        if matches!(ares, Cow::Borrowed(_)) { 1.0 } else { 0.0 },
+        if matches!(ares, Cow::Borrowed(_)) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Declarative doc .fsm print byte-unchanged",
         1.0,
-        if fsm::print(&ares) == fsm::print(&a23) { 1.0 } else { 0.0 },
+        if fsm::print(&ares) == fsm::print(&a23) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     // Every pack's static design point is preserved by the let→design seeding.
-    let t9 = check_pack(&mut r, "case-studies/T9-swirl-atomiser-low-nox-combustor.fsm", "T9",
-        &[("orifice_r", 3.2), ("swirl_slot_r", 2.4), ("swirl_offset", 5.5)]);
-    let t17 = check_pack(&mut r, "case-studies/T17-regenerative-rocket-nozzle.fsm", "T17",
-        &[("throat_ch_mm", 1.55), ("liner_wall_mm", 0.95), ("tbc_um", 145.0), ("coolant_mdot_kg_s", 0.38)]);
-    let t8 = check_pack(&mut r, "case-studies/T8-float-bath-cvd-coater.fsm", "T8",
-        &[("h_sill", 65.0), ("q_beam", 34.0), ("p_h2", 4.2), ("i_motor", 260.0)]);
-    let _t13 = check_pack(&mut r, "case-studies/T13-solar-parabolic-candle-igniter.fsm", "T13",
-        &[("d_lens", 65.0), ("f_lens", 60.0), ("i_solar", 1000.0), ("wick_len", 7.5)]);
-    let _t14 = check_pack(&mut r, "tutorials/T14-fastener-torque-weibull-preload.fsm", "T14",
-        &[("torque_nm", 1.38), ("screw_d", 4.0), ("screw_pitch", 0.70), ("eng_len", 8.0)]);
-    let _t16 = check_pack(&mut r, "case-studies/T16-deadcat-fpv-drone-gemini-antenna.fsm", "T16",
-        &[("gemini_l900_mm", 135.70), ("gemini_l2400_mm", 50.80), ("gemini_skew_deg", 88.0)]);
+    let t9 = check_pack(
+        &mut r,
+        "case-studies/T9-swirl-atomiser-low-nox-combustor.fsm",
+        "T9",
+        &[
+            ("orifice_r", 3.2),
+            ("swirl_slot_r", 2.4),
+            ("swirl_offset", 5.5),
+        ],
+    );
+    let t17 = check_pack(
+        &mut r,
+        "case-studies/T17-regenerative-rocket-nozzle.fsm",
+        "T17",
+        &[
+            ("throat_ch_mm", 1.55),
+            ("liner_wall_mm", 0.95),
+            ("tbc_um", 145.0),
+            ("coolant_mdot_kg_s", 0.38),
+        ],
+    );
+    let t8 = check_pack(
+        &mut r,
+        "case-studies/T8-float-bath-cvd-coater.fsm",
+        "T8",
+        &[
+            ("h_sill", 65.0),
+            ("q_beam", 34.0),
+            ("p_h2", 4.2),
+            ("i_motor", 260.0),
+        ],
+    );
+    let _t13 = check_pack(
+        &mut r,
+        "case-studies/T13-solar-parabolic-candle-igniter.fsm",
+        "T13",
+        &[
+            ("d_lens", 65.0),
+            ("f_lens", 60.0),
+            ("i_solar", 1000.0),
+            ("wick_len", 7.5),
+        ],
+    );
+    let _t14 = check_pack(
+        &mut r,
+        "tutorials/T14-fastener-torque-weibull-preload.fsm",
+        "T14",
+        &[
+            ("torque_nm", 1.38),
+            ("screw_d", 4.0),
+            ("screw_pitch", 0.70),
+            ("eng_len", 8.0),
+        ],
+    );
+    let _t16 = check_pack(
+        &mut r,
+        "case-studies/T16-deadcat-fpv-drone-gemini-antenna.fsm",
+        "T16",
+        &[
+            ("gemini_l900_mm", 135.70),
+            ("gemini_l2400_mm", 50.80),
+            ("gemini_skew_deg", 88.0),
+        ],
+    );
 
     // The three state-projection packs carry continuous spatial BCs after the bridge.
     r.check(Check::absolute(
         "T9 flame_zone temp_fn is continuous lerp(z, …)",
         1.0,
-        if temp_expr(&t9, "flame_zone").starts_with("lerp(z,") { 1.0 } else { 0.0 },
+        if temp_expr(&t9, "flame_zone").starts_with("lerp(z,") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "T17 chamber_q q_fn is continuous lerp(z, …)",
         1.0,
-        if flux_expr(&t17, "chamber_q").starts_with("lerp(z,") { 1.0 } else { 0.0 },
+        if flux_expr(&t17, "chamber_q").starts_with("lerp(z,") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "T8 spout_hot temp_fn is continuous lerp(y, …)",
         1.0,
-        if temp_expr(&t8, "spout_hot").starts_with("lerp(y,") { 1.0 } else { 0.0 },
+        if temp_expr(&t8, "spout_hot").starts_with("lerp(y,") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     // The CLI path itself: `analyse` (used by `fieldsmith solve`) fires the bridge and solves the
     // projected continuous BCs on the static T9 doc (which carries `coupled …`).
-    let t9_static = fsm::parse(&read_example("case-studies/T9-swirl-atomiser-low-nox-combustor.fsm")).expect("T9 parse");
-    let a = fieldsmith_core::analyse(&t9_static, fieldsmith_core::Resolution::Dofs(12_000), || 0.0)
-        .expect("CLI analyse(T9 static) must solve via the projection bridge");
+    let t9_static = fsm::parse(&read_example(
+        "case-studies/T9-swirl-atomiser-low-nox-combustor.fsm",
+    ))
+    .expect("T9 parse");
+    let a = fieldsmith_core::analyse(
+        &t9_static,
+        fieldsmith_core::Resolution::Dofs(12_000),
+        || 0.0,
+    )
+    .expect("CLI analyse(T9 static) must solve via the projection bridge");
     let vm = a.cases[0].max_von_mises;
     r.check(Check::absolute(
         "CLI analyse(T9 static) converges with finite positive stress via the bridge",

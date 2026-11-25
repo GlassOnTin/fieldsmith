@@ -30,11 +30,17 @@ fn v81_report() {
     let cz_corner = plant.compliance_z_um_per_n(50.0, 50.0);
     r.check(Check::absolute(
         "Z compliance: center most compliant (X-bridge midspan)",
-        1.0, if cz_center > cz_corner { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if cz_center > cz_corner { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::relative(
         "Z compliance center matches V80 (~0.147 µm/N)",
-        0.147, cz_center, "µm/N", 0.10,
+        0.147,
+        cz_center,
+        "µm/N",
+        0.10,
     ));
     let cx_center = plant.compliance_x_um_per_n(300.0, 300.0);
     let cx_edge = plant.compliance_x_um_per_n(50.0, 300.0);
@@ -43,31 +49,57 @@ fn v81_report() {
     r.check(Check::absolute(
         "X/Y compliance positive + position-dependent (midspan weakest)",
         1.0,
-        if cx_center > cx_edge && cx_edge > 0.0 && cy_center > cy_edge && cy_edge > 0.0 { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if cx_center > cx_edge && cx_edge > 0.0 && cy_center > cy_edge && cy_edge > 0.0 {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     let map = plant.compliance_map(11, 11);
     r.check(Check::absolute(
         "Compliance map grid populated (11×11)",
-        121.0, map.values.len() as f64, "cells", 0.0,
+        121.0,
+        map.values.len() as f64,
+        "cells",
+        0.0,
     ));
 
     // ---- modes ---------------------------------------------------------------------------------
     let modes = plant.modes();
-    let gantry = modes.iter().find(|m| m.name.contains("gantry")).map(|m| m.freq_hz).unwrap_or(0.0);
+    let gantry = modes
+        .iter()
+        .find(|m| m.name.contains("gantry"))
+        .map(|m| m.freq_hz)
+        .unwrap_or(0.0);
     r.check(Check::absolute(
         "Three estimated modes; gantry vertical is the lowest (chatter-driving)",
         1.0,
-        if modes.len() == 3 && gantry > 0.0 && modes.iter().all(|m| m.freq_hz >= gantry - 1e-6) { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if modes.len() == 3 && gantry > 0.0 && modes.iter().all(|m| m.freq_hz >= gantry - 1e-6) {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- thermal loop --------------------------------------------------------------------------
-    let hot = ThermalState { spindle_c: 25.0, gantry_c: 25.0, bed_c: 25.0, screw_c: 25.0, ..Default::default() };
+    let hot = ThermalState {
+        spindle_c: 25.0,
+        gantry_c: 25.0,
+        bed_c: 25.0,
+        screw_c: 25.0,
+        ..Default::default()
+    };
     let off = thermal_offset_um(&plant, &hot, 600.0, 600.0, 0.0);
     r.check(Check::relative(
         "Thermal drift α·L·ΔT: ~69 µm over 600 mm Al at +5 °C",
-        69.0, off[0], "µm", 0.05,
+        69.0,
+        off[0],
+        "µm",
+        0.05,
     ));
 
     // ---- compensation --------------------------------------------------------------------------
@@ -75,25 +107,55 @@ fn v81_report() {
     r.check(Check::absolute(
         "Compensation reduces deflection error (>50%, model-error-limited)",
         1.0,
-        if r_cold.stats.uncomp_rms_um > 5.0 && r_cold.stats.comp_rms_um < r_cold.stats.uncomp_rms_um * 0.5 { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if r_cold.stats.uncomp_rms_um > 5.0
+            && r_cold.stats.comp_rms_um < r_cold.stats.uncomp_rms_um * 0.5
+        {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "Compensated G-code offsets X/Y/Z (not Z-only)",
         1.0,
-        if r_cold.compensated_gcode.contains("PRE-COMPENSATED") && r_cold.points.iter().any(|p| p.cutting && p.deflection_vec_um[0].abs() > 0.0 && p.deflection_vec_um[1].abs() > 0.0) { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if r_cold.compensated_gcode.contains("PRE-COMPENSATED")
+            && r_cold.points.iter().any(|p| {
+                p.cutting
+                    && p.deflection_vec_um[0].abs() > 0.0
+                    && p.deflection_vec_um[1].abs() > 0.0
+            })
+        {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     let r_hot_perfect = compensate(&plant, &tool, &cutting, GCODE, 0.0, 11, 11, Some(&hot));
     r.check(Check::absolute(
         "Perfect model fully compensates thermal drift (residual ~0)",
         1.0,
-        if r_hot_perfect.thermal_peak_um > 60.0 && r_hot_perfect.stats.comp_rms_um < 1e-6 { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if r_hot_perfect.thermal_peak_um > 60.0 && r_hot_perfect.stats.comp_rms_um < 1e-6 {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "Thermal loop status flips to active when thermistors supplied",
-        1.0, if r_hot_perfect.loops.thermal.contains("active") { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if r_hot_perfect.loops.thermal.contains("active") {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- .fsm machine statement + core bridge (gate 1) -----------------------------------------
@@ -108,21 +170,41 @@ fn v81_report() {
     let doc = fsm::parse(&src).expect("parse machine .fsm");
     r.check(Check::absolute(
         ".fsm machine statement parses into machine_block",
-        1.0, if doc.machine_block.is_some() { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if doc.machine_block.is_some() {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     let printed = fsm::print(&doc);
     let reparsed = fsm::parse(&printed).expect("round-trip parse");
     r.check(Check::absolute(
         ".fsm machine statement round-trips (print -> parse)",
         1.0,
-        if reparsed.machine_block.as_ref().map(|m| m.preset.clone()) == Some("duet_home_made".to_string()) { 1.0 } else { 0.0 },
-        "-", 0.0,
+        if reparsed.machine_block.as_ref().map(|m| m.preset.clone())
+            == Some("duet_home_made".to_string())
+        {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     let bridged = solve_machine(doc.machine_block.as_ref().unwrap()).expect("core bridge solve");
     r.check(Check::absolute(
         "Core bridge solves geometry-free machine sheet (gate 1 CLI/.fsm leg)",
-        1.0, if bridged.stats.n_cutting > 0 && !bridged.compliance_map_x.values.is_empty() { 1.0 } else { 0.0 },
-        "-", 0.0,
+        1.0,
+        if bridged.stats.n_cutting > 0 && !bridged.compliance_map_x.values.is_empty() {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     r.section(
@@ -146,8 +228,15 @@ fn v81_report() {
              {:.1} µm -> compensated {:.1} µm ({:.0}% reduction, model_error 15%); a perfect model \
              fully compensates the thermal drift. Residual floor: microstep ~1.6 µm + backlash + \
              model error.",
-            cz_center, cz_corner, cx_center, cy_center, gantry, off[0],
-            r_cold.stats.uncomp_rms_um, r_cold.stats.comp_rms_um, r_cold.stats.improvement_pct,
+            cz_center,
+            cz_corner,
+            cx_center,
+            cy_center,
+            gantry,
+            off[0],
+            r_cold.stats.uncomp_rms_um,
+            r_cold.stats.comp_rms_um,
+            r_cold.stats.improvement_pct,
         ),
     );
     r.section(

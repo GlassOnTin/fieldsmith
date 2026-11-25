@@ -330,7 +330,7 @@ pub fn face_carrier(prim: &Prim, p: V3, face: Face) -> Option<f64> {
         },
         Prim::Revolve { segs, .. } => {
             let rl = (p[0] * p[0] + p[1] * p[1]).sqrt();
-            let ( mut z_lo, mut z_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut z_lo, mut z_hi) = (f64::INFINITY, f64::NEG_INFINITY);
             for s in segs {
                 z_lo = z_lo.min(s.a[1]).min(s.b[1]);
                 z_hi = z_hi.max(s.a[1]).max(s.b[1]);

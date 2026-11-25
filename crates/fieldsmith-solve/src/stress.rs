@@ -94,12 +94,7 @@ pub fn layer_peel_utilization(s: &Stress, b_hat: [f64; 3], yield_z: f64, shear_z
 /// evaluated at centroid `[0.25; 3]` (`|Ω_e| · (σ : ε)`), routed by [`crate::Material`].
 /// Used by exact 3D P2 self-adjoint lattice-grading sensitivities `∂C / ∂ρ_e = -u_eᵀ (∂K_e/∂ρ_e) u_e`
 /// (`VISION.md §5.2 Pillar III`).
-pub fn element_strain_energy_2u(
-    mesh: &P2Mesh,
-    u: &[f64],
-    e: usize,
-    mat: &crate::Material,
-) -> f64 {
+pub fn element_strain_energy_2u(mesh: &P2Mesh, u: &[f64], e: usize, mat: &crate::Material) -> f64 {
     let xi = [0.25; 3];
     let map = element_map(mesh, e);
     let g = P2Tetrahedron.evaluate_gradients(&xi);

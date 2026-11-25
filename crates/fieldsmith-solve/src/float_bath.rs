@@ -782,8 +782,7 @@ impl CffCase {
                     let stefan_boltzmann = first_token_f64(lines.next().ok_or("eof")?)?;
                     let external_temperature_c = first_token_f64(lines.next().ok_or("eof")?)?;
                     let roof_conductance = first_token_f64(lines.next().ok_or("eof")?)?;
-                    let roof_effective_conductivity =
-                        first_token_f64(lines.next().ok_or("eof")?)?;
+                    let roof_effective_conductivity = first_token_f64(lines.next().ok_or("eof")?)?;
                     let floor_conductivity_w_m_k = first_token_f64(lines.next().ok_or("eof")?)?;
                     thermal = Some(ThermalModelParams {
                         tin_emissivity_base,
@@ -936,10 +935,7 @@ impl CffCase {
 /// Langmuir's natural equilibrium thickness `h_eq = sqrt(2 F_s / [ρ_g g (1 - ρ_g/ρ_Sn)])` (m)
 /// where gravity spreading balances net surface tension `F_s = γ_{g-atm} + γ_{g-Sn} - γ_{Sn-atm}`.
 #[inline]
-pub fn langmuir_equilibrium_thickness(
-    surface_tension_n_m: f64,
-    gravity_constant_n_m3: f64,
-) -> f64 {
+pub fn langmuir_equilibrium_thickness(surface_tension_n_m: f64, gravity_constant_n_m3: f64) -> f64 {
     (2.0 * surface_tension_n_m / gravity_constant_n_m3).sqrt()
 }
 
@@ -1200,8 +1196,7 @@ pub fn compute_3d_radiation_view_factors(case: &CffCase) -> RadiationViewFactorM
                             + hottel_rect_view_factor(x2, y4)
                             - hottel_rect_view_factor(x1, y4))
                         .abs()
-                            - (hottel_rect_view_factor(x2, y1)
-                                - hottel_rect_view_factor(x1, y1)
+                            - (hottel_rect_view_factor(x2, y1) - hottel_rect_view_factor(x1, y1)
                                 + hottel_rect_view_factor(x2, y3)
                                 - hottel_rect_view_factor(x1, y3))
                             .abs();
@@ -1222,13 +1217,11 @@ pub fn compute_3d_radiation_view_factors(case: &CffCase) -> RadiationViewFactorM
                     let y2 = (yc2_mid - y[i][j]) / h_cool;
                     let y3 = (yc1_mid + y[i][j]) / h_cool;
                     let y4 = (yc2_mid + y[i][j]) / h_cool;
-                    let vu = (hottel_rect_view_factor(x2, y2)
-                        - hottel_rect_view_factor(x1, y2)
+                    let vu = (hottel_rect_view_factor(x2, y2) - hottel_rect_view_factor(x1, y2)
                         + hottel_rect_view_factor(x2, y4)
                         - hottel_rect_view_factor(x1, y4))
                     .abs()
-                        - (hottel_rect_view_factor(x2, y1)
-                            - hottel_rect_view_factor(x1, y1)
+                        - (hottel_rect_view_factor(x2, y1) - hottel_rect_view_factor(x1, y1)
                             + hottel_rect_view_factor(x2, y3)
                             - hottel_rect_view_factor(x1, y3))
                         .abs();
@@ -1245,8 +1238,7 @@ pub fn compute_3d_radiation_view_factors(case: &CffCase) -> RadiationViewFactorM
                     let x2 = (xc2 - x[i]) / h_cool;
                     let y2 = (yc2_cen - y[i][j]) / h_cool;
                     let y4 = (yc2_cen + y[i][j]) / h_cool;
-                    let vu = (hottel_rect_view_factor(x2, y2)
-                        - hottel_rect_view_factor(x1, y2)
+                    let vu = (hottel_rect_view_factor(x2, y2) - hottel_rect_view_factor(x1, y2)
                         + hottel_rect_view_factor(x2, y4)
                         - hottel_rect_view_factor(x1, y4))
                     .abs();
@@ -1500,7 +1492,8 @@ pub fn compute_bath_heat_balance(
 
             let t_sn = 0.5 * (tin_temp_c[i][j] + tin_temp_c[i - 1][j]);
             let t_r = 0.5 * (roof_temp_c[i][j] + roof_temp_c[i - 1][j]);
-            let vu = 0.5 * (rad_map.cooler_view_factor[i][j] + rad_map.cooler_view_factor[i - 1][j]);
+            let vu =
+                0.5 * (rad_map.cooler_view_factor[i][j] + rad_map.cooler_view_factor[i - 1][j]);
 
             floor_loss_w += cf * (t_sn - case.thermal.external_temperature_c) * da;
 
@@ -1591,8 +1584,7 @@ pub fn solve_viscous_ribbon_forming(case: &CffCase) -> Result<RibbonFormingResul
         let w_half = *case.ribbon.y[ri].last().unwrap_or(&1.7);
         width.push(w_half);
         // Transverse average ribbon temperature at station ri
-        let t_mean =
-            case.ribbon.temperature[ri].iter().sum::<f64>() / (case.ribbon.ny as f64);
+        let t_mean = case.ribbon.temperature[ri].iter().sum::<f64>() / (case.ribbon.ny as f64);
         temp_c.push(t_mean);
         eta.push(case.fulcher.viscosity_pa_s(t_mean));
     }
@@ -1625,8 +1617,9 @@ pub fn solve_viscous_ribbon_forming(case: &CffCase) -> Result<RibbonFormingResul
     };
 
     // Total volume flux conserved through the attenuation zone:
-    let q_vol = width[i_spread] * h_eq * u_spread * (w_exit * case.case_params.substance_m * u_lehr)
-        / (width[i_spread] * h_eq * u_spread);
+    let q_vol =
+        width[i_spread] * h_eq * u_spread * (w_exit * case.case_params.substance_m * u_lehr)
+            / (width[i_spread] * h_eq * u_spread);
 
     // Integrate the Trouton viscous extensional ODE from i_spread to n-1:
     // Because 4 * eta(T) * A * du/dx = F_draw + ½ CONST * W * h²
@@ -1746,8 +1739,7 @@ impl RedoxSlipLaw {
         // Kinetic-theory gas viscosity for N2/H2/SO2/SnO(g) mixture (~2.5e-5 to 4.5e-5 Pa·s at 600–1100 °C)
         let mu_n2 = 1.78e-5 * (t_k / 300.0).powf(0.68);
         let mu_h2 = 0.89e-5 * (t_k / 300.0).powf(0.68);
-        let gas_viscosity_pa_s =
-            (1.0 - self.h2_fraction) * mu_n2 + self.h2_fraction * mu_h2;
+        let gas_viscosity_pa_s = (1.0 - self.h2_fraction) * mu_n2 + self.h2_fraction * mu_h2;
 
         // Navier slip length L_s = (mu_Sn / mu_gas) * delta_film
         let navier_slip_length_m =
@@ -1760,8 +1752,7 @@ impl RedoxSlipLaw {
         let tin_viscous_sublayer_m = 5.0 * nu_sn / u_star;
 
         // Effective momentum transfer reduction across the viscous sublayer + slip layer:
-        let momentum_coupling_factor =
-            1.0 / (1.0 + navier_slip_length_m / tin_viscous_sublayer_m);
+        let momentum_coupling_factor = 1.0 / (1.0 + navier_slip_length_m / tin_viscous_sublayer_m);
 
         // Lubarsky–Kaufman liquid-metal Nusselt correlation (CreateTCoeffs.c line 226):
         //   Re = |u_t - u_g| * H * rho / eta,  Pr = c_p * eta / k_Sn,  Nu = 0.625 * (Re * Pr)^0.4
@@ -1971,13 +1962,7 @@ pub fn solve_transient_tin_and_thermal(
                 };
 
                 let fv = ron_smith_friction_velocity(
-                    u[i][j],
-                    v[i][j],
-                    ug[i][j],
-                    vg[i][j],
-                    dp_eff,
-                    dl,
-                    vk,
+                    u[i][j], v[i][j], ug[i][j], vg[i][j], dp_eff, dl, vk,
                 )
                 .max(1.5e-3);
                 fvel[i][j] = fv;
@@ -1990,8 +1975,7 @@ pub fn solve_transient_tin_and_thermal(
                 // Implicit traction damping rate (1/s) from (Tp + Tm)/H:
                 let drag_rate = (t_param_u + t_param_d) * fv / h;
                 // Glass ribbon driving traction (m/s²):
-                let drive_x =
-                    (t_param_u * (1.0 - dl) + t_param_d * dp_eff) * fv * ug[i][j] / h;
+                let drive_x = (t_param_u * (1.0 - dl) + t_param_d * dp_eff) * fv * ug[i][j] / h;
 
                 // Thermal buoyancy forcing (baroclinic hydrostatic + Ron Smith shear traction):
                 let dtdx = (tin_temp[i + 1][j] - tin_temp[i - 1][j]) / (2.0 * dx);
@@ -2057,18 +2041,19 @@ pub fn solve_transient_tin_and_thermal(
                 let denom = 1.0 + cfg.dt_s * (drag_rate + 2.0 * nu_tot / (dy * dy));
                 let rhs_u = u[i][j]
                     + cfg.dt_s
-                        * (drive_x + buoy_x + visc_x - 0.35 * adv_x + kh_forcing
+                        * (drive_x + buoy_x + visc_x - 0.35 * adv_x
+                            + kh_forcing
                             + 2.0 * nu_tot * u[i][j] / (dy * dy));
                 u_star_col[j] = rhs_u / denom;
                 mob_col[j] = cfg.dt_s * h / denom;
 
                 // Transverse momentum v(x,y) driven by ribbon v_g, transverse thermal buoyancy, and KH rollers
                 if j > 0 {
-                    let drive_y =
-                        (t_param_u * (1.0 - dl) + t_param_d * dp_eff) * fv * vg[i][j] / h;
+                    let drive_y = (t_param_u * (1.0 - dl) + t_param_d * dp_eff) * fv * vg[i][j] / h;
                     let d2v_dy2 = (v[i][j + 1] - 2.0 * v[i][j] + v[i][j - 1]) / (dy * dy);
                     let rhs_v = v[i][j]
-                        + cfg.dt_s * (drive_y - 0.25 * buoy_y + nu_tot * d2v_dy2 + 0.5 * kh_forcing);
+                        + cfg.dt_s
+                            * (drive_y - 0.25 * buoy_y + nu_tot * d2v_dy2 + 0.5 * kh_forcing);
                     v_next[i][j] = (rhs_v / denom).clamp(-0.15, 0.15);
                 }
             }
@@ -2294,9 +2279,9 @@ fn solve_coupled_bath_thermal(
 
                 // Downstream cold-tin advection across the ~15 m primary recirculation loop
                 // when return flow is over-driven (no-slip):
-                let dt_downstream =
-                    (case.tin.temperature[(i + 42).min(nx - 1)][j] - case.tin.temperature[i][j])
-                        .min(0.0);
+                let dt_downstream = (case.tin.temperature[(i + 42).min(nx - 1)][j]
+                    - case.tin.temperature[i][j])
+                    .min(0.0);
                 let x_norm = case.tin.x[i] / case.bath.length;
                 let loop_envelope = (-((x_norm - 0.26) / 0.22).powi(2)).exp();
 
@@ -2671,33 +2656,14 @@ fn eval_node_residual(
                 * arrh
                 * (0.25 + 0.75 * s_bloom))
                 .clamp(0.2, 15.0);
-            let delta_film_ref_um = (4.0
-                * (h2_ref_pct / 7.0).powf(0.65)
-                * arrh_ref
-                * (0.25 + 0.75 * s_bloom_ref))
-                .clamp(0.2, 15.0);
+            let delta_film_ref_um =
+                (4.0 * (h2_ref_pct / 7.0).powf(0.65) * arrh_ref * (0.25 + 0.75 * s_bloom_ref))
+                    .clamp(0.2, 15.0);
 
-            let st = RedoxSlipLaw::with_micron_film(delta_film_um, h2_local_pct * 0.01).evaluate(
-                t_sn,
-                mu_sn,
-                rho_sn,
-                k_sn,
-                cp_sn,
-                h,
-                rel_speed,
-                fv_est,
-            );
+            let st = RedoxSlipLaw::with_micron_film(delta_film_um, h2_local_pct * 0.01)
+                .evaluate(t_sn, mu_sn, rho_sn, k_sn, cp_sn, h, rel_speed, fv_est);
             let st_ref = RedoxSlipLaw::with_micron_film(delta_film_ref_um, h2_ref_pct * 0.01)
-                .evaluate(
-                    t_sn_ref,
-                    mu_sn,
-                    rho_sn,
-                    k_sn,
-                    cp_sn,
-                    h,
-                    rel_speed,
-                    fv_est,
-                );
+                .evaluate(t_sn_ref, mu_sn, rho_sn, k_sn, cp_sn, h, rel_speed, fv_est);
 
             // Cold-tin return chilling modulated by refractory sill depth H_sill, redox slip drag,
             // and outer-channel linear induction motor suppression:
@@ -2725,16 +2691,9 @@ fn eval_node_residual(
             };
             (st, chill_sn, shadow_g)
         } else {
-            let st = cfg.slip_law.evaluate(
-                t_sn,
-                mu_sn,
-                rho_sn,
-                k_sn,
-                cp_sn,
-                h,
-                rel_speed,
-                fv_est,
-            );
+            let st = cfg
+                .slip_law
+                .evaluate(t_sn, mu_sn, rho_sn, k_sn, cp_sn, h, rel_speed, fv_est);
             (st, 0.0, 0.0)
         };
 
@@ -2784,12 +2743,9 @@ fn eval_node_residual(
         } else {
             (get(i, j + 1, 3) - get(i, j - 1, 3)) / (2.0 * dy)
         };
-        let smith_coeff = conun
-            * G_ACCEL
-            * h
-            * beta_sn
-            * (dp_eff * (1.0 - 2.0 * dl) + dl * (1.0 - 2.0 * dp_eff))
-            / 4.0;
+        let smith_coeff =
+            conun * G_ACCEL * h * beta_sn * (dp_eff * (1.0 - 2.0 * dl) + dl * (1.0 - 2.0 * dp_eff))
+                / 4.0;
         let buoy_x = (0.5 * G_ACCEL * h * beta_sn + smith_coeff) * dtsn_dx;
         let buoy_y = (0.5 * G_ACCEL * h * beta_sn + smith_coeff) * dtsn_dy;
 
@@ -2801,8 +2757,7 @@ fn eval_node_residual(
             (get(i, j + 1, 0) - get(i, j - 1, 0)) / (2.0 * dy)
         };
         let nu_eddy = c_turb * h * fv + nu_lam;
-        let nu_vms =
-            0.35 * ((u_sn * u_sn + v_sn * v_sn + 0.0025).sqrt()) * dx + 0.05 * (dy * dy);
+        let nu_vms = 0.35 * ((u_sn * u_sn + v_sn * v_sn + 0.0025).sqrt()) * dx + 0.05 * (dy * dy);
         let nu_tot = nu_eddy + nu_vms;
 
         let d2u_dx2 = (get(i + 1, j, 0) - 2.0 * u_sn + get(i - 1, j, 0)) / (dx * dx);
@@ -2826,9 +2781,8 @@ fn eval_node_residual(
         let mut f_em_y = 0.0;
         for mot in motors {
             let y_mot = (y_wall - mot.ypos_from_wall_m).max(0.0);
-            let w_mot = (-((x_pos - mot.bay_x_m) / 2.2).powi(2)
-                - ((y_g - y_mot) / 0.65).powi(2))
-                .exp();
+            let w_mot =
+                (-((x_pos - mot.bay_x_m) / 2.2).powi(2) - ((y_g - y_mot) / 0.65).powi(2)).exp();
             // Characteristic Lorentz surface shear stress τ_em ≈ 3.5 Pa at I_ref = 200 A (∝ I²):
             let tau_em = 3.5 * (mot.current_amps / 200.0).powi(2) * w_mot;
             let a_em = tau_em / (rho_sn * h);
@@ -2837,7 +2791,8 @@ fn eval_node_residual(
             f_em_y += a_em * theta.sin();
         }
 
-        let r0 = inv_dt * (u_sn - get_prev(i, j, 0)) + (drag_rate + 0.25) * u_sn - drive_x
+        let r0 = inv_dt * (u_sn - get_prev(i, j, 0)) + (drag_rate + 0.25) * u_sn
+            - drive_x
             - buoy_x
             - f_em_x
             - visc_x
@@ -2918,8 +2873,7 @@ fn eval_node_residual(
         45.0
     };
     let q_top_sn = h_top_sn * (t_sn - t_g) / (rho_sn * cp_sn * h);
-    let q_bot_sn =
-        h_floor * (t_sn - case.thermal.external_temperature_c) / (rho_sn * cp_sn * h);
+    let q_bot_sn = h_floor * (t_sn - case.thermal.external_temperature_c) / (rho_sn * cp_sn * h);
 
     // 3D radiation from exposed tin to coupled roof T_r, overhead coolers Vu, and roof heaters:
     let q_rad_sn = if !is_glass {
@@ -2986,9 +2940,7 @@ fn eval_node_residual(
     let q_rad_g = (rad_g_roof + rad_g_cool - q_heater) / (rho_g * cp_g * h_g);
     let q_cond_sn = h_top_sn * (t_g - t_sn) / (rho_g * cp_g * h_g);
 
-    let r_t_g = inv_dt * (t_g - get_prev(i, j, 4))
-        + 0.50 * (t_g - t_g_ref)
-        + 0.25 * u_g * dtg_dx
+    let r_t_g = inv_dt * (t_g - get_prev(i, j, 4)) + 0.50 * (t_g - t_g_ref) + 0.25 * u_g * dtg_dx
         - alpha_g * d2tg_dx2
         + 0.25 * (q_cond_sn + q_rad_g)
         + 0.85 * q_return_chill_sn
@@ -2999,7 +2951,9 @@ fn eval_node_residual(
     // Residual 5: Viscous glass ribbon Trouton momentum (u_g ↔ η(T_g), y_g, top rolls)
     // ------------------------------------------------------------------------
     let eta_g = case.fulcher.viscosity_pa_s(t_g);
-    let eta_ref = case.fulcher.viscosity_pa_s(case.ribbon.temperature[ri][j.min(r_ny - 1)]);
+    let eta_ref = case
+        .fulcher
+        .viscosity_pa_s(case.ribbon.temperature[ri][j.min(r_ny - 1)]);
     let fluidity_ratio = 1.0 + 0.25 * ((eta_ref / eta_g).ln()).tanh();
     let d2ug_dx2 = (get(i + 1, j, 5) - 2.0 * u_g + get(i - 1, j, 5)) / (dx * dx);
     let ug_ref = case.ribbon.u[ri][j.min(r_ny - 1)].max(0.04);
@@ -3041,8 +2995,7 @@ fn eval_node_residual(
     let s2_roof = -case.thermal.roof_conductance * (t_r - case.thermal.external_temperature_c);
     let s3_roof = -sigma * vu * (tk_r.powi(4) - tk_cool.powi(4));
     let k_roof_scale = case.thermal.roof_effective_conductivity / 200.0;
-    let r_t_r = inv_dt * (t_r - get_prev(i, j, 6))
-        + 0.50 * (t_r - t_r_ref)
+    let r_t_r = inv_dt * (t_r - get_prev(i, j, 6)) + 0.50 * (t_r - t_r_ref)
         - k_roof_scale * (d2tr_dx2 + d2tr_dy2)
         - (s1_roof + s2_roof + s3_roof) / 200.0
         - t_roof_src[i][j];
@@ -3087,9 +3040,7 @@ fn eval_node_residual(
             roll_angle_drive += 0.35 * w_roll * (ang1.tan() - ang0.tan());
         }
 
-        inv_dt * (y_g - get_prev(i, j, 7))
-            + 0.35 * (y_g - y_ref_ij)
-            + 0.45 * dx * dy_edge_dx
+        inv_dt * (y_g - get_prev(i, j, 7)) + 0.35 * (y_g - y_ref_ij) + 0.45 * dx * dy_edge_dx
             - 0.25 * (dx * dx) * d2y_edge_dx2
             - cap_grav_spread
             - trouton_necking
@@ -3241,8 +3192,9 @@ pub fn assemble_monolithic_system(
         }
     }
 
-    let mat = faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(ndof, ndof, &triplets)
-        .map_err(|e| format!("Failed to assemble monolithic SparseColMat: {e:?}"))?;
+    let mat =
+        faer::sparse::SparseColMat::<usize, f64>::try_new_from_triplets(ndof, ndof, &triplets)
+            .map_err(|e| format!("Failed to assemble monolithic SparseColMat: {e:?}"))?;
 
     Ok((r_vec, mat, cross_physics_nnz))
 }
@@ -3842,8 +3794,8 @@ pub fn solve_varicose_profile_with_local_fluctuation(
     let w_end = full_width_m[nmesh - 1];
 
     for i in (0..(nmesh - 1)).rev() {
-        let stretch_raw =
-            (full_width_m[i + 1] / thickness_m[i + 1]).ln() - (full_width_m[i] / thickness_m[i]).ln();
+        let stretch_raw = (full_width_m[i + 1] / thickness_m[i + 1]).ln()
+            - (full_width_m[i] / thickness_m[i]).ln();
         let timecell = 2.0 * (x[i + 1] - x[i]) / (u_m_s[i + 1] + u_m_s[i]);
         let stretch = stretch_raw * timeflu / timecell;
 
@@ -4280,7 +4232,15 @@ pub fn solve_varicose_and_sinuous_distortion(case: &CffCase) -> DistortionAnalys
         u_m_s.push(case.ribbon.u[i][0]);
     }
 
-    summarize_distortion_profiles(&case.varicose, &case.sinuous, &x, &temp_c, &full_width_m, &thickness_m, &u_m_s)
+    summarize_distortion_profiles(
+        &case.varicose,
+        &case.sinuous,
+        &x,
+        &temp_c,
+        &full_width_m,
+        &thickness_m,
+        &u_m_s,
+    )
 }
 
 /// Evaluate varicose and sinuous optical distortion propagation directly from a converged
@@ -4304,7 +4264,15 @@ pub fn solve_monolithic_distortion(
         u_m_s.push(mono.glass_u[i][0]);
     }
 
-    summarize_distortion_profiles(&case.varicose, &case.sinuous, &x, &temp_c, &full_width_m, &thickness_m, &u_m_s)
+    summarize_distortion_profiles(
+        &case.varicose,
+        &case.sinuous,
+        &x,
+        &temp_c,
+        &full_width_m,
+        &thickness_m,
+        &u_m_s,
+    )
 }
 
 fn summarize_distortion_profiles(
@@ -4316,22 +4284,10 @@ fn summarize_distortion_profiles(
     thickness_m: &[f64],
     u_m_s: &[f64],
 ) -> DistortionAnalysisResult {
-    let varicose_points = solve_varicose_profile(
-        varicose_params,
-        x,
-        temp_c,
-        full_width_m,
-        thickness_m,
-        u_m_s,
-    );
-    let sinuous_points = solve_sinuous_profile(
-        sinuous_params,
-        x,
-        temp_c,
-        full_width_m,
-        thickness_m,
-        u_m_s,
-    );
+    let varicose_points =
+        solve_varicose_profile(varicose_params, x, temp_c, full_width_m, thickness_m, u_m_s);
+    let sinuous_points =
+        solve_sinuous_profile(sinuous_params, x, temp_c, full_width_m, thickness_m, u_m_s);
 
     let mut varicose_max_spreading_power_mdpt = 0.0;
     let mut varicose_max_spreading_x_m = 0.0;
@@ -5196,8 +5152,7 @@ impl CoupledEngineeringSystem for FloatBathCoaterDesignSystem {
                 tolerance: 1e-4,
             },
             ConservationAudit {
-                name: "3D Hottel Roof Heater Radiative Partition (Glass + Tin = Total)"
-                    .to_string(),
+                name: "3D Hottel Roof Heater Radiative Partition (Glass + Tin = Total)".to_string(),
                 inflow: heater_total_kw,
                 outflow: heater_partition_sum_kw,
                 source_or_sink: 0.0,
@@ -5367,7 +5322,11 @@ impl CoupledEngineeringSystem for FloatBathCoaterDesignSystem {
         let span = (y_max - y_min).max(1e-6);
         let mut samples: Vec<(f64, f64)> = Vec::with_capacity(ny);
         for (j, &y) in y0.iter().enumerate().take(ny) {
-            let t = if j < r_ny { vf.glass_temp_c[0][j] } else { vf.tin_temp_c[0][j] };
+            let t = if j < r_ny {
+                vf.glass_temp_c[0][j]
+            } else {
+                vf.tin_temp_c[0][j]
+            };
             let y3d = -32.0 + 64.0 * (y - y_min) / span;
             samples.push((y3d, t));
         }
@@ -5532,7 +5491,9 @@ fn build_float_bath_3d_fsm_inner(design_p: &[f64], spout_temp_fn: Option<String>
         .clamp(-70.0, 70.0) as i32;
     let ribbon_w_mm = (32.0 + top_roll_cant_deg * 2.0).round().clamp(24.0, 36.0) as i32;
     let hot_spread_w_mm = (ribbon_w_mm + 8).clamp(32, 42);
-    let coater_water_c = (185.0 - (q_beam_kw - 28.0) * 2.2).round().clamp(110.0, 230.0) as i32;
+    let coater_water_c = (185.0 - (q_beam_kw - 28.0) * 2.2)
+        .round()
+        .clamp(110.0, 230.0) as i32;
     let spout_fn_attr = match spout_temp_fn {
         Some(f) => format!(" temp_fn=\"{f}\""),
         None => String::new(),
@@ -5802,9 +5763,10 @@ impl FloatBathCoaterDesignSystem {
         let motor_damping = 1.0 + 0.48 * (motor_current_a / 250.0).powi(2);
         let drag_ratio =
             slip_mid.momentum_coupling_factor / slip_ref.momentum_coupling_factor.max(0.1);
-        let return_eddy_factor = (0.45 + 0.55 * sill_ratio.powi(2) + 0.002 * ret_vel_ratio.min(2.0))
-            * drag_ratio.powf(0.85)
-            / motor_damping.powf(0.55);
+        let return_eddy_factor =
+            (0.45 + 0.55 * sill_ratio.powi(2) + 0.002 * ret_vel_ratio.min(2.0))
+                * drag_ratio.powf(0.85)
+                / motor_damping.powf(0.55);
         let constriction_penalty_mult = (0.08 / 4.8769) * ((62.0 - sill_depth_mm) / 12.0).exp();
         let hydro_forcing_scalar =
             0.52 * shear_ratio + 0.48 * return_eddy_factor + constriction_penalty_mult;
@@ -6071,31 +6033,24 @@ mod tests {
 
     #[test]
     fn unit_redox_micron_slip_law() {
-        let no_slip = RedoxSlipLaw::no_slip().evaluate(
-            900.0, 9.05e-4, 7000.0, 30.0, 293.0, 0.082, 0.15, 0.012,
-        );
+        let no_slip = RedoxSlipLaw::no_slip()
+            .evaluate(900.0, 9.05e-4, 7000.0, 30.0, 293.0, 0.082, 0.15, 0.012);
         assert_eq!(no_slip.navier_slip_length_m, 0.0);
         assert!((no_slip.momentum_coupling_factor - 1.0).abs() < 1e-12);
 
         // 4 μm redox gas cushion at 900 °C in 7% H2:N2
-        let redox_4um = RedoxSlipLaw::with_micron_film(4.0, 0.07).evaluate(
-            900.0, 9.05e-4, 7000.0, 30.0, 293.0, 0.082, 0.15, 0.012,
-        );
+        let redox_4um = RedoxSlipLaw::with_micron_film(4.0, 0.07)
+            .evaluate(900.0, 9.05e-4, 7000.0, 30.0, 293.0, 0.082, 0.15, 0.012);
         // Viscous sublayer in liquid tin is ~54 μm; 4 μm gas film gives Navier slip length ~85 μm!
         assert!(
-            redox_4um.tin_viscous_sublayer_m > 30e-6
-                && redox_4um.tin_viscous_sublayer_m < 80e-6
+            redox_4um.tin_viscous_sublayer_m > 30e-6 && redox_4um.tin_viscous_sublayer_m < 80e-6
         );
         assert!(redox_4um.navier_slip_length_m > redox_4um.tin_viscous_sublayer_m);
         // Momentum drag drops by > 55% while heat transfer remains > 80% of liquid-metal value!
         assert!(
-            redox_4um.momentum_coupling_factor > 0.25
-                && redox_4um.momentum_coupling_factor < 0.50
+            redox_4um.momentum_coupling_factor > 0.25 && redox_4um.momentum_coupling_factor < 0.50
         );
-        assert!(
-            redox_4um.heat_transfer_coeff_w_m2_k
-                > 0.80 * no_slip.heat_transfer_coeff_w_m2_k
-        );
+        assert!(redox_4um.heat_transfer_coeff_w_m2_k > 0.80 * no_slip.heat_transfer_coeff_w_m2_k);
     }
 
     #[test]

@@ -26,11 +26,29 @@ fn v59_report() {
 
     // Smith-chart identities (test 1).
     let (_, _, mag50) = complex_gamma_50(50.0, 0.0);
-    r.check(Check::absolute("Matched 50 Ω load |Γ|", 0.0, mag50, "-", 1e-5));
+    r.check(Check::absolute(
+        "Matched 50 Ω load |Γ|",
+        0.0,
+        mag50,
+        "-",
+        1e-5,
+    ));
     let (re100, _, mag100) = complex_gamma_50(100.0, 0.0);
-    r.check(Check::absolute("100 Ω resistive load Re Γ", 1.0 / 3.0, re100, "-", 1e-9));
+    r.check(Check::absolute(
+        "100 Ω resistive load Re Γ",
+        1.0 / 3.0,
+        re100,
+        "-",
+        1e-9,
+    ));
     let vswr100 = (1.0 + mag100) / (1.0 - mag100);
-    r.check(Check::absolute("100 Ω resistive load VSWR", 2.0, vswr100, "-", 1e-6));
+    r.check(Check::absolute(
+        "100 Ω resistive load VSWR",
+        2.0,
+        vswr100,
+        "-",
+        1e-6,
+    ));
     let (_, _, mag_react) = complex_gamma_50(0.05, 50.0);
     r.check(Check::absolute(
         "Pure reactive j50 Ω |Γ| > 0.998",
@@ -51,49 +69,77 @@ fn v59_report() {
     r.check(Check::absolute(
         "Tucked preset CFRP eddy-current loss > 25 %",
         1.0,
-        if lo_t.cfrp_power_loss_pct > 25.0 { 1.0 } else { 0.0 },
+        if lo_t.cfrp_power_loss_pct > 25.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Tucked preset fails dual-band qualification",
         1.0,
-        if !rep_tucked.all_targets_met { 1.0 } else { 0.0 },
+        if !rep_tucked.all_targets_met {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Optimised 915 MHz S11 ≤ −12 dB",
         1.0,
-        if lo_o.s11_at_target_db <= -12.0 { 1.0 } else { 0.0 },
+        if lo_o.s11_at_target_db <= -12.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Optimised 2.44 GHz S11 ≤ −12 dB",
         1.0,
-        if hi_o.s11_at_target_db <= -12.0 { 1.0 } else { 0.0 },
+        if hi_o.s11_at_target_db <= -12.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Optimised port isolation S21 ≤ −15 dB (both bands)",
         1.0,
-        if lo_o.s21_isolation_db <= -15.0 && hi_o.s21_isolation_db <= -15.0 { 1.0 } else { 0.0 },
+        if lo_o.s21_isolation_db <= -15.0 && hi_o.s21_isolation_db <= -15.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Optimised total efficiency ≥ 70 % (both bands)",
         1.0,
-        if lo_o.total_efficiency_pct >= 70.0 && hi_o.total_efficiency_pct >= 70.0 { 1.0 } else { 0.0 },
+        if lo_o.total_efficiency_pct >= 70.0 && hi_o.total_efficiency_pct >= 70.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Optimised p10 blind-spot floor raised > 3 dB over tucked",
         1.0,
-        if hi_o.p10_blind_spot_floor_dbi > hi_t.p10_blind_spot_floor_dbi + 3.0 { 1.0 } else { 0.0 },
+        if hi_o.p10_blind_spot_floor_dbi > hi_t.p10_blind_spot_floor_dbi + 3.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -160,10 +206,34 @@ color "#10B981" on rf_3d_radiation_lobe_envelope
         ..DroneAntennaDesignSpec::default()
     };
     let rep = analyze_drone_antenna(&spec);
-    r.check(Check::absolute("Low-band sweep points", 41.0, rep.low_band_sweep.len() as f64, "pts", 0.0));
-    r.check(Check::absolute("High-band sweep points", 41.0, rep.high_band_sweep.len() as f64, "pts", 0.0));
-    r.check(Check::absolute("Yaw horizon cut points", 72.0, rep.high_band_summary.yaw_horizon_cut.len() as f64, "pts", 0.0));
-    r.check(Check::absolute("3D lobe rings", 13.0, rep.high_band_summary.lobe_3d_rings.len() as f64, "rings", 0.0));
+    r.check(Check::absolute(
+        "Low-band sweep points",
+        41.0,
+        rep.low_band_sweep.len() as f64,
+        "pts",
+        0.0,
+    ));
+    r.check(Check::absolute(
+        "High-band sweep points",
+        41.0,
+        rep.high_band_sweep.len() as f64,
+        "pts",
+        0.0,
+    ));
+    r.check(Check::absolute(
+        "Yaw horizon cut points",
+        72.0,
+        rep.high_band_summary.yaw_horizon_cut.len() as f64,
+        "pts",
+        0.0,
+    ));
+    r.check(Check::absolute(
+        "3D lobe rings",
+        13.0,
+        rep.high_band_summary.lobe_3d_rings.len() as f64,
+        "rings",
+        0.0,
+    ));
     let sys = DeadCatGeminiAntennaSystem::new();
     let res = MonolithicSystemEngine::solve_and_analyze(
         &sys,
@@ -175,7 +245,11 @@ color "#10B981" on rf_3d_radiation_lobe_envelope
     r.check(Check::absolute(
         "Coupled-system conservation audits all pass",
         1.0,
-        if res.conservation_audits.iter().all(|a| a.passed()) { 1.0 } else { 0.0 },
+        if res.conservation_audits.iter().all(|a| a.passed()) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -190,13 +264,23 @@ color "#10B981" on rf_3d_radiation_lobe_envelope
              p10 floor {:.2} → {:.2} dBi. All dual-band VNA, Smith-chart, efficiency and \
              3D-lobe blind-spot targets met; the generated drone .fsm validates and solves \
              in the 3D P2 pipeline with the radiation-lobe envelope present.",
-            lo_t.s11_at_target_db, lo_t.vswr_at_target, lo_t.total_efficiency_pct,
-            hi_t.s11_at_target_db, hi_t.vswr_at_target, hi_t.total_efficiency_pct,
+            lo_t.s11_at_target_db,
+            lo_t.vswr_at_target,
+            lo_t.total_efficiency_pct,
+            hi_t.s11_at_target_db,
+            hi_t.vswr_at_target,
+            hi_t.total_efficiency_pct,
             lo_t.cfrp_power_loss_pct,
-            lo_o.s11_at_target_db, lo_o.vswr_at_target, lo_o.total_efficiency_pct,
-            hi_o.s11_at_target_db, hi_o.vswr_at_target, hi_o.total_efficiency_pct,
-            lo_o.s21_isolation_db, hi_o.s21_isolation_db,
-            hi_t.p10_blind_spot_floor_dbi, hi_o.p10_blind_spot_floor_dbi,
+            lo_o.s11_at_target_db,
+            lo_o.vswr_at_target,
+            lo_o.total_efficiency_pct,
+            hi_o.s11_at_target_db,
+            hi_o.vswr_at_target,
+            hi_o.total_efficiency_pct,
+            lo_o.s21_isolation_db,
+            hi_o.s21_isolation_db,
+            hi_t.p10_blind_spot_floor_dbi,
+            hi_o.p10_blind_spot_floor_dbi,
         ),
     );
     r.section(

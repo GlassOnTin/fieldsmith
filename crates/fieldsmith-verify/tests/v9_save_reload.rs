@@ -20,29 +20,49 @@ fn bit_diff(x: f64, y: f64) -> u64 {
 /// `assert_same_results` compares). 0 means bit-identical.
 fn count_result_diffs(a: &Analysis, b: &Analysis) -> u64 {
     let mut n = 0u64;
-    if a.provenance.elements != b.provenance.elements { n += 1; }
-    if a.provenance.dofs != b.provenance.dofs { n += 1; }
+    if a.provenance.elements != b.provenance.elements {
+        n += 1;
+    }
+    if a.provenance.dofs != b.provenance.dofs {
+        n += 1;
+    }
     n += bit_diff(a.provenance.element_size, b.provenance.element_size);
-    if a.cases.len() != b.cases.len() { n += 1; }
+    if a.cases.len() != b.cases.len() {
+        n += 1;
+    }
     for (ca, cb) in a.cases.iter().zip(b.cases.iter()) {
-        if ca.name != cb.name { n += 1; }
+        if ca.name != cb.name {
+            n += 1;
+        }
         n += bit_diff(ca.max_von_mises, cb.max_von_mises);
         n += bit_diff(ca.max_vm_elem, cb.max_vm_elem);
         n += bit_diff(ca.max_layer_peel, cb.max_layer_peel);
         n += bit_diff(ca.max_displacement, cb.max_displacement);
         n += bit_diff(ca.compliance, cb.compliance);
-        for (x, y) in ca.sigma_min_elem.iter().zip(cb.sigma_min_elem.iter()) { n += bit_diff(*x, *y); }
-        for (x, y) in ca.peel_elem.iter().zip(cb.peel_elem.iter()) { n += bit_diff(*x, *y); }
+        for (x, y) in ca.sigma_min_elem.iter().zip(cb.sigma_min_elem.iter()) {
+            n += bit_diff(*x, *y);
+        }
+        for (x, y) in ca.peel_elem.iter().zip(cb.peel_elem.iter()) {
+            n += bit_diff(*x, *y);
+        }
         match (&ca.compliance_upper, &cb.compliance_upper) {
             (Some(x), Some(y)) => n += bit_diff(*x, *y),
             (None, None) => {}
             _ => n += 1,
         }
     }
-    for (x, y) in a.envelope_elem.iter().zip(b.envelope_elem.iter()) { n += bit_diff(*x, *y); }
-    for (x, y) in a.peel_envelope_elem.iter().zip(b.peel_envelope_elem.iter()) { n += bit_diff(*x, *y); }
-    if a.build_angles != b.build_angles { n += 1; }
-    if a.best_build_angles != b.best_build_angles { n += 1; }
+    for (x, y) in a.envelope_elem.iter().zip(b.envelope_elem.iter()) {
+        n += bit_diff(*x, *y);
+    }
+    for (x, y) in a.peel_envelope_elem.iter().zip(b.peel_envelope_elem.iter()) {
+        n += bit_diff(*x, *y);
+    }
+    if a.build_angles != b.build_angles {
+        n += 1;
+    }
+    if a.best_build_angles != b.best_build_angles {
+        n += 1;
+    }
     n += bit_diff(a.min_peak_peel, b.min_peak_peel);
     n
 }
@@ -53,8 +73,12 @@ fn count_graded_diffs(a: &Graded, b: &Graded) -> u64 {
     n += bit_diff(a.mass_g, b.mass_g);
     n += bit_diff(a.solid_mass_g, b.solid_mass_g);
     n += bit_diff(a.sigma_ref, b.sigma_ref);
-    if a.rho_design != b.rho_design { n += 1; }
-    if a.class != b.class { n += 1; }
+    if a.rho_design != b.rho_design {
+        n += 1;
+    }
+    if a.class != b.class {
+        n += 1;
+    }
     for (ca, cb) in a.cases.iter().zip(b.cases.iter()) {
         n += bit_diff(ca.max_von_mises, cb.max_von_mises);
         n += bit_diff(ca.max_displacement, cb.max_displacement);
@@ -65,7 +89,9 @@ fn count_graded_diffs(a: &Graded, b: &Graded) -> u64 {
             _ => n += 1,
         }
     }
-    if a.yield_utilization.len() != b.yield_utilization.len() { n += 1; }
+    if a.yield_utilization.len() != b.yield_utilization.len() {
+        n += 1;
+    }
     for (x, y) in a.yield_utilization.iter().zip(b.yield_utilization.iter()) {
         match (x, y) {
             (Some(p), Some(q)) => n += bit_diff(*p, *q),
@@ -92,7 +118,13 @@ fn v9_report() {
     let reloaded = round_trip(&solid);
     let a1 = analyse(&solid, res, now).expect("solid analysis");
     let a2 = analyse(&reloaded, res, now).expect("solid analysis after reload");
-    r.check(Check::absolute("Solid bracket re-solve bit mismatches", 0.0, count_result_diffs(&a1, &a2) as f64, "fields", 0.0));
+    r.check(Check::absolute(
+        "Solid bracket re-solve bit mismatches",
+        0.0,
+        count_result_diffs(&a1, &a2) as f64,
+        "fields",
+        0.0,
+    ));
 
     // Graded fill: bit-identical graded re-solve, including a rotated lattice.
     let filled = example("bracket-filled.fsm");
@@ -101,13 +133,25 @@ fn v9_report() {
     let base2 = analyse(&reloaded_filled, res, now).expect("filled solid analysis after reload");
     let g1 = graded_of(&filled, &base1, now, false).expect("graded");
     let g2 = graded_of(&reloaded_filled, &base2, now, false).expect("graded after reload");
-    r.check(Check::absolute("Graded fill re-solve bit mismatches", 0.0, count_graded_diffs(&g1, &g2) as f64, "fields", 0.0));
+    r.check(Check::absolute(
+        "Graded fill re-solve bit mismatches",
+        0.0,
+        count_graded_diffs(&g1, &g2) as f64,
+        "fields",
+        0.0,
+    ));
     let mut rotated = filled.clone();
     rotated.fill.as_mut().expect("fill").rotate = [15.0, 25.0, 45.0];
     let reloaded_rot = round_trip(&rotated);
     let gr1 = graded_of(&rotated, &base1, now, false).expect("graded rotated");
     let gr2 = graded_of(&reloaded_rot, &base2, now, false).expect("graded rotated after reload");
-    r.check(Check::absolute("Rotated-lattice graded re-solve bit mismatches", 0.0, count_graded_diffs(&gr1, &gr2) as f64, "fields", 0.0));
+    r.check(Check::absolute(
+        "Rotated-lattice graded re-solve bit mismatches",
+        0.0,
+        count_graded_diffs(&gr1, &gr2) as f64,
+        "fields",
+        0.0,
+    ));
 
     // Mesh document round-trips to an equal document (no field solve in this version).
     let mesh_doc = fieldsmith_doc::fsm::parse(
@@ -124,16 +168,28 @@ fn v9_report() {
     r.check(Check::absolute(
         "Mesh document save → reload reaches an equal document",
         1.0,
-        if mesh_reloaded == mesh_doc && mesh_doc.validate().is_empty() { 1.0 } else { 0.0 },
+        if mesh_reloaded == mesh_doc && mesh_doc.validate().is_empty() {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     // Equilibrated bracket: recovered upper end round-trips and brackets the lower end.
     let eq_res = Resolution::Dofs(6_000);
-    let e1 = fieldsmith_core::analyse_full(&solid, eq_res, now, None, true).expect("equilibrated analysis");
-    let e2 = fieldsmith_core::analyse_full(&reloaded, eq_res, now, None, true).expect("equilibrated analysis after reload");
-    r.check(Check::absolute("Equilibrated bracket re-solve bit mismatches", 0.0, count_result_diffs(&e1, &e2) as f64, "fields", 0.0));
+    let e1 = fieldsmith_core::analyse_full(&solid, eq_res, now, None, true)
+        .expect("equilibrated analysis");
+    let e2 = fieldsmith_core::analyse_full(&reloaded, eq_res, now, None, true)
+        .expect("equilibrated analysis after reload");
+    r.check(Check::absolute(
+        "Equilibrated bracket re-solve bit mismatches",
+        0.0,
+        count_result_diffs(&e1, &e2) as f64,
+        "fields",
+        0.0,
+    ));
     let mut upper_ok = true;
     for (ca, cb) in e1.cases.iter().zip(e2.cases.iter()) {
         match (&ca.compliance_upper, &cb.compliance_upper) {

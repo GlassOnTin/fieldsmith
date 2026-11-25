@@ -20,8 +20,8 @@
 
 use fieldsmith_api::b64;
 use fieldsmith_doc::fsm;
-use fieldsmith_mesh::slice::read_3mf_slicestack;
 use fieldsmith_mcp::Server;
+use fieldsmith_mesh::slice::read_3mf_slicestack;
 use fieldsmith_verify::{Check, Report};
 use serde_json::{json, Value};
 
@@ -155,7 +155,9 @@ solve size=3.5 build=(90, 0)
             "rungs": [4000, 10000]
         }),
     );
-    let points = sweep_res["sweep"]["points"].as_array().expect("sweep points");
+    let points = sweep_res["sweep"]["points"]
+        .as_array()
+        .expect("sweep points");
     assert_eq!(points.len(), 3);
 
     // Pick the smallest `h_root` in the sweep with peak von Mises <= 35 MPa (SF >= 1.4).
@@ -344,7 +346,9 @@ solve size=3.5 build=(90, 0)
     );
     let mesh_facts = &exp_mesh["facts"];
     let open_edges = mesh_facts["defects"]["open_edges"].as_u64().unwrap();
-    let non_manifold = mesh_facts["defects"]["non_manifold_edges"].as_u64().unwrap();
+    let non_manifold = mesh_facts["defects"]["non_manifold_edges"]
+        .as_u64()
+        .unwrap();
     let mf_bytes = b64::decode(exp_mesh["mf_b64"].as_str().unwrap()).expect("valid 3MF base64");
     r.check(Check::absolute(
         "Exported 3D 3MF open + non-manifold edges",

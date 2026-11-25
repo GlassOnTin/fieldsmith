@@ -34,10 +34,25 @@ use std::collections::HashMap;
 /// E*(45°)/E*(0°) ratios (the same table V36's gate holds).
 const MEASURED: [(&str, Family, FillMode, f64); 5] = [
     ("gyroid sheet", Family::Gyroid, FillMode::Sheet, 1.135842),
-    ("primitive sheet", Family::Primitive, FillMode::Sheet, 2.069422),
+    (
+        "primitive sheet",
+        Family::Primitive,
+        FillMode::Sheet,
+        2.069422,
+    ),
     ("diamond sheet", Family::Diamond, FillMode::Sheet, 0.8127922),
-    ("gyroid network", Family::Gyroid, FillMode::Network, 1.567271),
-    ("diamond network", Family::Diamond, FillMode::Network, 2.217194),
+    (
+        "gyroid network",
+        Family::Gyroid,
+        FillMode::Network,
+        1.567271,
+    ),
+    (
+        "diamond network",
+        Family::Diamond,
+        FillMode::Network,
+        2.217194,
+    ),
 ];
 
 /// The cubic compliance (S11, S12, S44) of a cubic stiffness triple, inverted in
@@ -156,7 +171,12 @@ fn box_mesh(cubes: [usize; 3], edge: f64) -> P2Mesh {
 /// in the P2 span), solve through the routed cubic route, and return the worst
 /// relative error of the recovered element stress against σ = Σ·n⊗n, plus the
 /// apparent modulus Σ/ε(n).
-fn patch_test(mesh: &P2Mesh, c: &fieldsmith_solve::ortho::CubicMaterial, sigma: f64, n: V3) -> (f64, f64) {
+fn patch_test(
+    mesh: &P2Mesh,
+    c: &fieldsmith_solve::ortho::CubicMaterial,
+    sigma: f64,
+    n: V3,
+) -> (f64, f64) {
     let (s11, s12, s44) = compliance(c.c11, c.c12, c.c44);
     let eps = strain_for_stress(s11, s12, s44, sigma, n);
     let mat = Material {
@@ -224,7 +244,9 @@ fn patch_test(mesh: &P2Mesh, c: &fieldsmith_solve::ortho::CubicMaterial, sigma: 
         }
     }
     // The apparent modulus along n: Σ over the axial strain ε(n) = n·ε·n.
-    let eps_n = (0..3).map(|i| (0..3).map(|j| n[i] * eps[i][j] * n[j]).sum::<f64>()).sum::<f64>();
+    let eps_n = (0..3)
+        .map(|i| (0..3).map(|j| n[i] * eps[i][j] * n[j]).sum::<f64>())
+        .sum::<f64>();
     (worst, sigma / eps_n)
 }
 
@@ -240,7 +262,13 @@ fn v42_anisotropic_route() {
         let c = law_cubic_at(fam, mode, 1000.0, 0.3, 0.22).expect("fit exists");
         let (s11, s12, s44) = compliance(c.c11, c.c12, c.c44);
         let e0 = 1.0 / s11;
-        let e45 = 1.0 / inv_modulus(s11, s12, s44, [1.0 / 2.0f64.sqrt(), 1.0 / 2.0f64.sqrt(), 0.0]);
+        let e45 = 1.0
+            / inv_modulus(
+                s11,
+                s12,
+                s44,
+                [1.0 / 2.0f64.sqrt(), 1.0 / 2.0f64.sqrt(), 0.0],
+            );
         r.check(Check::relative(
             &format!("{label}: fitted tensor predicts E[110]/E[100] (V36 measured)"),
             measured,
@@ -307,7 +335,12 @@ fn v42_anisotropic_route() {
     let mut force = vec![0.0; mesh.nodes.len() * 3];
     for (i, p) in mesh.nodes.iter().enumerate() {
         if (p[0] - 30.0).abs() < 1e-9 {
-            force[3 * i] += 1.0 / mesh.nodes.iter().filter(|q| (q[0] - 30.0).abs() < 1e-9).count() as f64;
+            force[3 * i] += 1.0
+                / mesh
+                    .nodes
+                    .iter()
+                    .filter(|q| (q[0] - 30.0).abs() < 1e-9)
+                    .count() as f64;
         }
         if p[0].abs() < 1e-9 {
             fixed[i] = 0b111;

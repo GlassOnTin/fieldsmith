@@ -324,6 +324,7 @@ pub fn respond(input: &str) -> Reply {
                                         }),
                                         transient: a.transient,
                                         system: a.system,
+                                        channel: a.channel,
                                     }),
                                     sweep: None,
                                     overhang: None,
@@ -360,6 +361,7 @@ pub fn respond(input: &str) -> Reply {
                             cases,
                             transient,
                             system,
+                            channel,
                             ..
                         } = a;
                         ok_reply(schema::Response {
@@ -378,6 +380,7 @@ pub fn respond(input: &str) -> Reply {
                                 graded: None,
                                 transient,
                                 system,
+                                channel,
                             }),
                             sweep: None,
                             overhang: None,
@@ -447,6 +450,7 @@ pub fn respond(input: &str) -> Reply {
                             graded: None,
                             transient: Vec::new(),
                             system: None,
+                            channel: None,
                         }),
                         sweep: None,
                         overhang: None,

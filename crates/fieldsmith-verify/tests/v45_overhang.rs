@@ -176,8 +176,13 @@ fn v45_overhang() {
     })
     .to_string();
     let api_reply = fieldsmith_api::respond(&api_req);
-    assert!(!api_reply.is_error, "api overhang error: {}", api_reply.body);
-    let api_json: serde_json::Value = serde_json::from_str(&api_reply.body).expect("parse api json");
+    assert!(
+        !api_reply.is_error,
+        "api overhang error: {}",
+        api_reply.body
+    );
+    let api_json: serde_json::Value =
+        serde_json::from_str(&api_reply.body).expect("parse api json");
     let api_ov_area = api_json["overhang"]["overhang_area_mm2"]
         .as_f64()
         .expect("api overhang_area_mm2");

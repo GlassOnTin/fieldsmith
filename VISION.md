@@ -89,7 +89,7 @@ Stéphane Popinet's Gerris and Basilisk codes:
 │   ├─ fieldsmith-api     versioned JSON request/response runner (sweeps)   │
 │   ├─ fieldsmith-mcp     stdio & HTTP MCP server + LAN peer discovery      │
 │   ├─ fieldsmith-worker  Noise-encrypted session/worker remote execution   │
-│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V82)        │
+│   └─ fieldsmith-cli / fieldsmith-wasm / fieldsmith-verify (V1–V83)        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -180,7 +180,7 @@ Every feature or verification case (`V#`) added to the repository must satisfy f
 
 ## 5. Delivered foundation (`v0.1` – `v0.14`) and the strategic direction ahead (`v0.15` → `v1.0`)
 
-### 5.1 What is proven and shipping today (`V1` – `V82`)
+### 5.1 What is proven and shipping today (`V1` – `V83`)
 
 Across versions `v0.1` through `v0.14` ([`README.md`](README.md), [`docs/README.md`](docs/README.md),
 [`docs/verification/`](docs/verification/)), Fieldsmith has established:
@@ -278,9 +278,15 @@ focuses on five compounding pillars:
    interior: A_core(r)=2πr·(b−2·skin) with the homogenised gyroid relative density, porosity,
    permeability, hydraulic diameter and wetted area from the sheet-law calibration at the graded
    density (matched to an independent recompute to 1e-6); the planar `fill_*` path is byte-unchanged.
-   *Remaining:* full forward parameter-AD through the SDF field IR (the contour method
-   central-differences `∂f/∂p`), unifying `analyze_sdf_channel` with the `section`/fill path, and a
-   converged 3D-FEA-state↔1D fixed-point iteration.
+   `analyze_sdf_channel` (`passage_mode=porous_fill`) is now unified with the shared planar (`x|y|z`)
+   and radial (`r`) `section`/`fill_*` cross-section kernel (`V83`, matching `A27` and `T27` station
+   extractions to `1e-12`), and the `.fsm` `channel` statement + `solve_coupled_channel_3d_fixed_point`
+   close the Küttler–Wall Aitken Δ² 3D-FEA-state↔1D channel fixed-point iteration (`T30`, `V83`),
+   auditing global 1D enthalpy gain against the 3D P2 weak-form Robin surface heat-flux integral with
+   optional thermo-elastic/pressure wall-deformation clearance feedback `δ_n(s)`.
+   *Remaining:* full forward parameter-AD through the SDF field IR (both the contour shape derivative
+   and 3D boundary-velocity sensitivity still central-difference `∂f/∂p`), transient 3D–1D BDF2
+   co-stepping, and physical flow-bench calibration.
 
 #### Pillar III — End-to-End 3D Adjoint Shape & Lattice-Grading Sensitivities (`dJ/d(let)`, `dJ/dρ_e`)
 

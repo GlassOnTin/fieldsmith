@@ -214,8 +214,12 @@ solve size=3.5
     let gen_full = glsl::generate(&Expr::Filled(Box::new(fx.clone())));
     let gen_vp = glsl::generate_viewport(&body, Some(&fx));
     let has_glsl_morph = gen_full.source.contains("float fs_a = 8.0 + -4.0 * fs_t;")
-        && gen_full.source.contains("mix(fs_tpms_distance(1, fs_a, p), fs_tpms_distance(2, fs_a, p), fs_t)")
-        && gen_vp.source.contains("mix(fs_tpms_distance(1, fs_a, p), fs_tpms_distance(2, fs_a, p), fs_t)");
+        && gen_full
+            .source
+            .contains("mix(fs_tpms_distance(1, fs_a, p), fs_tpms_distance(2, fs_a, p), fs_t)")
+        && gen_vp
+            .source
+            .contains("mix(fs_tpms_distance(1, fs_a, p), fs_tpms_distance(2, fs_a, p), fs_t)");
     r.check(Check::absolute(
         "GLSL `generate` & `generate_viewport` emit `fs_a` and `mix(...)`",
         1.0,

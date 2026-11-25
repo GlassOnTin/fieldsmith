@@ -13,22 +13,34 @@ use std::path::PathBuf;
 
 fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
     let req = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string();
-    let raw = srv.handle(&req).unwrap_or_else(|| panic!("expected reply for {method}"));
+    let raw = srv
+        .handle(&req)
+        .unwrap_or_else(|| panic!("expected reply for {method}"));
     serde_json::from_str(&raw).unwrap_or_else(|e| panic!("invalid reply ({e}): {raw}"))
 }
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
-    let text = result["content"][0]["text"].as_str().unwrap_or_else(|| panic!("no text for {name}"));
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let text = result["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no text for {name}"));
     let payload = serde_json::from_str::<Value>(text).unwrap_or_else(|_| json!({"text":text}));
     (is_error, payload)
 }
 
 fn read_example(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(rel);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -62,20 +74,25 @@ fn v72_report() {
     let mut srv = Server::new();
     let (open_err, open) = mcp_tool_call(&mut srv, 1, "open", json!({"doc": a26_raw}));
     assert!(!open_err, "open A26 failed: {open}");
-    let (solve_err, solve) = mcp_tool_call(&mut srv, 2, "solve", json!({"kind":"solve","dofs":12000}));
+    let (solve_err, solve) =
+        mcp_tool_call(&mut srv, 2, "solve", json!({"kind":"solve","dofs":12000}));
     assert!(!solve_err, "MCP A26 solve failed: {solve}");
     let b = 4.0_f64; // annular gap
     r.check(Check::relative(
         "Radial inlet flow area A(6) = 2π·6·b",
         2.0 * PI * 6.0 * b,
-        section(&solve, "A_flow")["entry"].as_f64().expect("A_flow.entry"),
+        section(&solve, "A_flow")["entry"]
+            .as_f64()
+            .expect("A_flow.entry"),
         "mm²",
         0.01,
     ));
     r.check(Check::relative(
         "Radial outlet flow area A(19) = 2π·19·b",
         2.0 * PI * 19.0 * b,
-        section(&solve, "A_flow")["exit"].as_f64().expect("A_flow.exit"),
+        section(&solve, "A_flow")["exit"]
+            .as_f64()
+            .expect("A_flow.exit"),
         "mm²",
         0.01,
     ));
@@ -91,7 +108,11 @@ fn v72_report() {
     r.check(Check::absolute(
         "A26 radial @assert contracts (A entry/exit, D_h, Δp) pass verify",
         1.0,
-        if ver["status"] == json!("ok") { 1.0 } else { 0.0 },
+        if ver["status"] == json!("ok") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -131,7 +152,13 @@ fn v72_report() {
     r.check(Check::absolute(
         "Channel axis=r diffuser pressure recovery (outlet static ≥ inlet, finite)",
         1.0,
-        if last.static_pressure_mpa >= first.static_pressure_mpa - 1e-9 && last.static_pressure_mpa.is_finite() { 1.0 } else { 0.0 },
+        if last.static_pressure_mpa >= first.static_pressure_mpa - 1e-9
+            && last.static_pressure_mpa.is_finite()
+        {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -143,7 +170,10 @@ fn v72_report() {
     r.check(Check::absolute(
         "Radial fill_* section accepted by validation (V74 lifts the planar-only TPMS core limit)",
         0.0,
-        bad_problems.iter().filter(|p| p.contains("radial") && p.contains("fill")).count() as f64,
+        bad_problems
+            .iter()
+            .filter(|p| p.contains("radial") && p.contains("fill"))
+            .count() as f64,
         "problems",
         0.0,
     ));
@@ -153,12 +183,19 @@ fn v72_report() {
     let mut srv23 = Server::new();
     let (o23, _) = mcp_tool_call(&mut srv23, 10, "open", json!({"doc": a23_raw}));
     assert!(!o23, "open A23 failed");
-    let (s23_err, s23) = mcp_tool_call(&mut srv23, 11, "solve", json!({"kind":"solve","dofs":14000}));
+    let (s23_err, s23) = mcp_tool_call(
+        &mut srv23,
+        11,
+        "solve",
+        json!({"kind":"solve","dofs":14000}),
+    );
     assert!(!s23_err, "A23 solve failed: {s23}");
     r.check(Check::relative(
         "Planar regression: A23 axis=z throat area A_flow.min = 16π unchanged",
         16.0 * PI,
-        section(&s23, "A_flow")["min"].as_f64().expect("A23 A_flow.min"),
+        section(&s23, "A_flow")["min"]
+            .as_f64()
+            .expect("A23 A_flow.min"),
         "mm²",
         0.005,
     ));

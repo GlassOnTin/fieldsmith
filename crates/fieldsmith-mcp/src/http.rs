@@ -137,7 +137,8 @@ pub fn build_health_payload(ws: &SharedWorkspaceState, listen_port: Option<u16>)
 }
 
 fn spawn_udp_discovery_responder(http_port: u16, ws_path: PathBuf) {
-    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DISCOVERY_UDP_PORT)) else {
+    let Ok(sock) = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DISCOVERY_UDP_PORT))
+    else {
         return;
     };
     let _ = std::thread::Builder::new()
@@ -309,9 +310,7 @@ pub fn http_request_json(
             body_bytes.len()
         )
     } else {
-        format!(
-            "{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
-        )
+        format!("{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n")
     };
     stream
         .write_all(req.as_bytes())
@@ -344,7 +343,12 @@ pub fn http_request_json(
     Ok((status_code, val, latency_ms))
 }
 
-pub fn probe_peer_health(host: &str, port: u16, timeout_ms: u64, via: &str) -> Option<DiscoveredPeer> {
+pub fn probe_peer_health(
+    host: &str,
+    port: u16,
+    timeout_ms: u64,
+    via: &str,
+) -> Option<DiscoveredPeer> {
     let url = format!("http://{host}:{port}");
     let (code, val, latency_ms) =
         http_request_json(&url, "GET", "/api/health", None, timeout_ms).ok()?;
@@ -370,10 +374,7 @@ pub fn probe_peer_health(host: &str, port: u16, timeout_ms: u64, via: &str) -> O
             .and_then(Value::as_str)
             .unwrap_or("unknown")
             .to_string(),
-        threads: val
-            .get("threads")
-            .and_then(Value::as_u64)
-            .unwrap_or(1) as usize,
+        threads: val.get("threads").and_then(Value::as_u64).unwrap_or(1) as usize,
         version: val
             .get("version")
             .and_then(Value::as_str)
@@ -390,7 +391,12 @@ pub fn probe_peer_health(host: &str, port: u16, timeout_ms: u64, via: &str) -> O
 
 pub fn local_lan_ipv4s() -> Vec<Ipv4Addr> {
     let mut ips = Vec::new();
-    for target in ["192.168.0.1:80", "10.0.0.1:80", "8.8.8.8:80", "100.100.100.100:80"] {
+    for target in [
+        "192.168.0.1:80",
+        "10.0.0.1:80",
+        "8.8.8.8:80",
+        "100.100.100.100:80",
+    ] {
         if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
             if sock.connect(target).is_ok() {
                 if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
@@ -469,10 +475,8 @@ pub fn discover_peers(
                                     .and_then(Value::as_str)
                                     .unwrap_or("unknown")
                                     .to_string(),
-                                threads: val
-                                    .get("threads")
-                                    .and_then(Value::as_u64)
-                                    .unwrap_or(1) as usize,
+                                threads: val.get("threads").and_then(Value::as_u64).unwrap_or(1)
+                                    as usize,
                                 version: val
                                     .get("version")
                                     .and_then(Value::as_str)
@@ -481,7 +485,8 @@ pub fn discover_peers(
                                 max_recommended_dofs: val
                                     .get("max_recommended_dofs")
                                     .and_then(Value::as_u64)
-                                    .unwrap_or(120_000) as usize,
+                                    .unwrap_or(120_000)
+                                    as usize,
                                 latency_ms: t0.elapsed().as_millis() as u64,
                                 via: "udp-beacon".to_string(),
                             };
@@ -722,8 +727,12 @@ fn handle_connection(
                 let peers = discover_peers(&[8080, 18789], 180, &[], true);
                 let best = peers
                     .into_iter()
-                    .find(|p| p.port != listen_port || (p.host != "127.0.0.1" && p.host != "localhost"))
-                    .ok_or_else(|| "no external Fieldsmith compute peers discovered on subnet".to_string());
+                    .find(|p| {
+                        p.port != listen_port || (p.host != "127.0.0.1" && p.host != "localhost")
+                    })
+                    .ok_or_else(|| {
+                        "no external Fieldsmith compute peers discovered on subnet".to_string()
+                    });
                 match best {
                     Ok(p) => p.url,
                     Err(msg) => return write_json(&mut stream, 404, &json!({ "error": msg })),
@@ -841,7 +850,11 @@ fn handle_connection(
                     ws.remote_compute_url = None;
                 } else if let Some(s) = rurl.as_str() {
                     let t = s.trim();
-                    ws.remote_compute_url = if t.is_empty() { None } else { Some(t.to_string()) };
+                    ws.remote_compute_url = if t.is_empty() {
+                        None
+                    } else {
+                        Some(t.to_string())
+                    };
                 }
             }
             let summary = incoming
@@ -981,7 +994,11 @@ fn handle_connection(
     }
 }
 
-fn serve_static_file(stream: &mut TcpStream, web_dir: &Path, req_path: &str) -> std::io::Result<()> {
+fn serve_static_file(
+    stream: &mut TcpStream,
+    web_dir: &Path,
+    req_path: &str,
+) -> std::io::Result<()> {
     let rel = req_path.trim_start_matches('/');
     let rel_clean = if rel.is_empty() { "index.html" } else { rel };
     let mut candidate = web_dir.to_path_buf();
@@ -1084,10 +1101,8 @@ mod tests {
 
     #[test]
     fn http_server_health_and_mcp_roundtrip() {
-        let tmp_ws = std::env::temp_dir().join(format!(
-            "fieldsmith-http-test-{}.json",
-            std::process::id()
-        ));
+        let tmp_ws =
+            std::env::temp_dir().join(format!("fieldsmith-http-test-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&tmp_ws);
 
         let srv = spawn_http_server(ServeConfig {
@@ -1171,24 +1186,36 @@ mod tests {
             "include_subnet_sweep": false,
         })
         .to_string();
-        let (code, disc_val, _) =
-            http_request_json(&phone_url, "POST", "/api/peers/discover", Some(&disc_body), 2000)
-                .expect("discover request");
+        let (code, disc_val, _) = http_request_json(
+            &phone_url,
+            "POST",
+            "/api/peers/discover",
+            Some(&disc_body),
+            2000,
+        )
+        .expect("discover request");
         assert_eq!(code, 200, "disc_val={disc_val}");
         let peers = disc_val
             .get("peers")
             .and_then(Value::as_array)
             .expect("peers array");
         assert!(
-            peers.iter().any(|p| p.get("port").and_then(Value::as_u64) == Some(u64::from(ws_port))),
+            peers
+                .iter()
+                .any(|p| p.get("port").and_then(Value::as_u64) == Some(u64::from(ws_port))),
             "expected workstation port {ws_port} in discovered peers: {peers:?}"
         );
 
         // 2. Connect phone to workstation via /api/peers/connect
         let conn_body = json!({ "url": workstation_url }).to_string();
-        let (code2, conn_val, _) =
-            http_request_json(&phone_url, "POST", "/api/peers/connect", Some(&conn_body), 2000)
-                .expect("connect request");
+        let (code2, conn_val, _) = http_request_json(
+            &phone_url,
+            "POST",
+            "/api/peers/connect",
+            Some(&conn_body),
+            2000,
+        )
+        .expect("connect request");
         assert_eq!(code2, 200, "conn_val={conn_val}");
         assert_eq!(
             conn_val.get("status").and_then(Value::as_str),
@@ -1204,9 +1231,14 @@ mod tests {
             json!({"tool": "add_support", "arguments": {"id": "s1", "region": "r1", "fixed": [true, true, true]}}),
             json!({"tool": "add_load", "arguments": {"id": "l1", "region": "r2", "force": [0.0, 0.0, -50.0]}}),
         ] {
-            let (code, val, _) =
-                http_request_json(&phone_url, "POST", "/api/mcp", Some(&step.to_string()), 2000)
-                    .expect("setup step");
+            let (code, val, _) = http_request_json(
+                &phone_url,
+                "POST",
+                "/api/mcp",
+                Some(&step.to_string()),
+                2000,
+            )
+            .expect("setup step");
             assert_eq!(code, 200, "step={step} val={val}");
         }
 
@@ -1223,8 +1255,8 @@ mod tests {
             .pointer("/rpc/result/content/0/text")
             .and_then(Value::as_str)
             .expect("solve text");
-        let parsed_solve: Value =
-            serde_json::from_str(text).unwrap_or_else(|e| panic!("parse solve json ({e}): text={text}"));
+        let parsed_solve: Value = serde_json::from_str(text)
+            .unwrap_or_else(|e| panic!("parse solve json ({e}): text={text}"));
         assert_eq!(
             parsed_solve.get("offloaded_to").and_then(Value::as_str),
             Some(workstation_url.as_str()),

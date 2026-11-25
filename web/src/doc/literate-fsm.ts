@@ -212,6 +212,32 @@ export function evaluateLiterateAssertOnLevel(
           bidirectional_nod_risk: boolean;
         };
       };
+      channel?: {
+        converged: boolean;
+        iterations: number;
+        final_wall_residual_c: number;
+        q_1d_w: number;
+        q_3d_w: number;
+        energy_balance_rel_err: number;
+        initial_wall_max_c: number;
+        converged_wall_max_c: number;
+        converged_wall_mean_c: number;
+        max_clearance_change_um: number;
+        profile: {
+          viscous_pressure_drop_mpa: number;
+          outlet_pressure_mpa: number;
+          outlet_temp_c: number;
+          mean_bulk_temp_c: number;
+          mean_h_conv_w_m2_k: number;
+          mean_hydraulic_diameter_mm: number;
+          min_area_mm2: number;
+          max_area_mm2: number;
+          mean_fill_rho?: number | null;
+          mean_porosity?: number | null;
+          mean_permeability_mm2?: number | null;
+          mean_wetted_area_per_mm?: number | null;
+        };
+      };
     };
     temperature?: (Float64Array | null)[];
   },
@@ -293,6 +319,35 @@ export function evaluateLiterateAssertOnLevel(
       else if (mkey === 'climb_frac_pct') val = mt.engagement.climb_frac_pct;
       else if (mkey === 'conventional_frac_pct') val = mt.engagement.conventional_frac_pct;
       else if (mkey === 'bidirectional_nod_risk') val = mt.engagement.bidirectional_nod_risk ? 1 : 0;
+    }
+  } else if (m.startsWith('channel.')) {
+    const ch = lvl.meta.channel;
+    const ckey = m.slice('channel.'.length).trim();
+    if (ch) {
+      if (ckey === 'converged') val = ch.converged ? 1 : 0;
+      else if (ckey === 'iterations') val = ch.iterations;
+      else if (ckey === 'wall_residual_c') val = ch.final_wall_residual_c;
+      else if (ckey === 'q_1d_w') val = ch.q_1d_w;
+      else if (ckey === 'q_3d_w') val = ch.q_3d_w;
+      else if (ckey === 'energy_balance_rel_err') val = ch.energy_balance_rel_err;
+      else if (ckey === 'energy_balance_pct') val = 100 * ch.energy_balance_rel_err;
+      else if (ckey === 'pressure_drop_mpa') val = ch.profile.viscous_pressure_drop_mpa;
+      else if (ckey === 'pressure_drop_kpa') val = ch.profile.viscous_pressure_drop_mpa * 1e3;
+      else if (ckey === 'outlet_pressure_mpa') val = ch.profile.outlet_pressure_mpa;
+      else if (ckey === 'outlet_temp_c') val = ch.profile.outlet_temp_c;
+      else if (ckey === 'mean_bulk_temp_c') val = ch.profile.mean_bulk_temp_c;
+      else if (ckey === 'mean_h_conv') val = ch.profile.mean_h_conv_w_m2_k;
+      else if (ckey === 'mean_dh_mm') val = ch.profile.mean_hydraulic_diameter_mm;
+      else if (ckey === 'min_area_mm2') val = ch.profile.min_area_mm2;
+      else if (ckey === 'max_area_mm2') val = ch.profile.max_area_mm2;
+      else if (ckey === 'wall_max_c') val = ch.converged_wall_max_c;
+      else if (ckey === 'wall_mean_c') val = ch.converged_wall_mean_c;
+      else if (ckey === 'initial_wall_max_c') val = ch.initial_wall_max_c;
+      else if (ckey === 'max_clearance_change_um') val = ch.max_clearance_change_um;
+      else if (ckey === 'fill_rho_mean') val = ch.profile.mean_fill_rho ?? 0;
+      else if (ckey === 'fill_porosity_mean') val = ch.profile.mean_porosity ?? 0;
+      else if (ckey === 'fill_perm_mean_mm2') val = ch.profile.mean_permeability_mm2 ?? 0;
+      else if (ckey === 'fill_awet_mean_per_mm') val = ch.profile.mean_wetted_area_per_mm ?? 0;
     }
   } else {
     const hxKey = m.startsWith('graded.') ? m.slice('graded.'.length) : m;
@@ -699,6 +754,7 @@ export const DEFAULT_DOC_PATHS: Record<string, string> = {
   T16: 'docs/case-studies/T16-deadcat-fpv-drone-gemini-antenna.md',
   T17: 'docs/case-studies/T17-regenerative-rocket-nozzle.md',
   T29: 'docs/case-studies/T29-exokey-dogbone-clamp-material-trade.md',
+  T30: 'docs/case-studies/T30-coupled-channel-3d-fixed-point.md',
   A1: 'docs/analytic-tests/A1-cantilever-beam-theory.md',
   A2: 'docs/analytic-tests/A2-kirsch-plate-with-hole.md',
   A3: 'docs/analytic-tests/A3-de-laval-revolve-pappus-volume.md',
@@ -745,6 +801,7 @@ export const DEFAULT_FSM_PATHS: Record<string, string> = {
   T27: 'examples/tutorials/T27-sdf-coupled-regenerative-cooling-jacket.fsm',
   T28: 'examples/tutorials/T28-bench-thermocouple-and-deflection-map-calibration.fsm',
   T29: 'examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm',
+  T30: 'examples/case-studies/T30-coupled-channel-3d-fixed-point.fsm',
   A1: 'examples/analytic/A1-cantilever-beam-theory.fsm',
   A2: 'examples/analytic/A2-kirsch-plate-with-hole.fsm',
   A3: 'examples/analytic/A3-de-laval-revolve-pappus-volume.fsm',
@@ -804,6 +861,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   T27: ['docs/verification/V20.md', 'docs/verification/V36.md', 'docs/verification/V63.md', 'examples/analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm'],
   T28: ['docs/verification/V20.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/calibrate.rs'],
   T29: ['docs/verification/V77.md', 'docs/verification/V78.md'],
+  T30: ['docs/verification/V83.md'],
   A1: ['docs/verification/V1.md', 'docs/verification/V2.md'],
   A2: ['docs/verification/V3.md'],
   A3: ['docs/verification/V4.md', 'docs/verification/V60.md'],
@@ -835,7 +893,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
 export function getCategoryForSheet(sheet: Pick<TutorialSheet, 'id' | 'category'>): TutorialCategory {
   if (sheet.category) return sheet.category;
   if (sheet.id.startsWith('A')) return 'analytic';
-  if (['T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T16', 'T17', 'T18', 'T29'].includes(sheet.id)) {
+  if (['T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T16', 'T17', 'T18', 'T29', 'T30'].includes(sheet.id)) {
     return 'case-study';
   }
   return 'tutorial';
@@ -1384,6 +1442,9 @@ const SHEET_QUERY_ALIASES: Record<string, string> = {
   'exokey-dogbone-clamp': 'T29',
   'exokey-clamp-trade': 'T29',
   'clamp-material-trade': 'T29',
+  'coupled-channel-fixed-point': 'T30',
+  'channel-fixed-point': 'T30',
+  'porous-channel-fixed-point': 'T30',
 };
 
 /** Resolve a `?example=<slug>` or `?sheet=<slug>` query value to a shipped `TutorialSheet`. */

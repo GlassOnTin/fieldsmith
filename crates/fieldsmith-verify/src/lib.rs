@@ -178,8 +178,7 @@ impl Report {
         let dir = root.join("docs/verification");
         std::fs::create_dir_all(&dir).expect("create docs/verification");
         let path = dir.join(format!("{}.md", self.id));
-        let bless =
-            std::env::var_os("FIELDSMITH_BLESS").is_some_and(|v| v != "0" && !v.is_empty());
+        let bless = std::env::var_os("FIELDSMITH_BLESS").is_some_and(|v| v != "0" && !v.is_empty());
         let failed = !self.checks.is_empty() && !self.passed();
         if bless || !path.exists() || failed {
             std::fs::write(&path, self.markdown()).expect("write report");

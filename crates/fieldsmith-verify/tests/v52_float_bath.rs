@@ -251,8 +251,8 @@ fn v52_float_bath() {
     // ribbon width W(x) and thickness h_g(x) sensitivity:
     let mut cfg_roll_nom = mono_cfg.clone();
     cfg_roll_nom.x_stride = 2;
-    let res_roll_nom =
-        solve_monolithic_float_bath(&case, &cfg_roll_nom).expect("solve nominal roll angle subgrid");
+    let res_roll_nom = solve_monolithic_float_bath(&case, &cfg_roll_nom)
+        .expect("solve nominal roll angle subgrid");
 
     let mut cfg_roll_outward = cfg_roll_nom.clone();
     cfg_roll_outward.top_roll_angle_offset_deg = 3.0;
@@ -261,12 +261,12 @@ fn v52_float_bath() {
 
     // Measure ribbon width and centreline thickness change in the attenuation zone (station i_att = 30, x ≈ 21 m)
     let i_att = 30;
-    let delta_half_width_mm =
-        (res_roll_outward.ribbon_half_width_m[i_att] - res_roll_nom.ribbon_half_width_m[i_att])
-            * 1e3;
-    let delta_thickness_um =
-        (res_roll_outward.glass_thickness_m[i_att][0] - res_roll_nom.glass_thickness_m[i_att][0])
-            * 1e6;
+    let delta_half_width_mm = (res_roll_outward.ribbon_half_width_m[i_att]
+        - res_roll_nom.ribbon_half_width_m[i_att])
+        * 1e3;
+    let delta_thickness_um = (res_roll_outward.glass_thickness_m[i_att][0]
+        - res_roll_nom.glass_thickness_m[i_att][0])
+        * 1e6;
 
     assert!(
         delta_half_width_mm > 5.0,
@@ -716,8 +716,7 @@ fn v52_float_bath() {
         "mm",
         0.05,
     ));
-    let cost_saving_gbp_hr =
-        sc_base.analysis.objectives[5] - sc_synth.analysis.objectives[5];
+    let cost_saving_gbp_hr = sc_base.analysis.objectives[5] - sc_synth.analysis.objectives[5];
     r.check(Check::relative(
         "Synthesised low-H2 + sill/motor design hourly operating cost saving vs 7% H2 baseline",
         121.64,
@@ -757,7 +756,8 @@ fn v52_float_bath() {
 
     // Verify the parametric 3D .fsm twin (`build_float_bath_3d_fsm`) parses cleanly and converges
     // in 3D thermo-mechanical FEA (`fieldsmith_core::analyse`) on the Results lens at 30,000 DOFs:
-    let fsm_src = fieldsmith_solve::float_bath::build_float_bath_3d_fsm(&sc_synth.analysis.design_p);
+    let fsm_src =
+        fieldsmith_solve::float_bath::build_float_bath_3d_fsm(&sc_synth.analysis.design_p);
     let fsm_doc = fieldsmith_doc::fsm::parse(&fsm_src).expect("parse build_float_bath_3d_fsm");
     let fsm_errors = fsm_doc.validate();
     assert!(
@@ -779,8 +779,7 @@ fn v52_float_bath() {
         assert!(
             case_res.solve.converged,
             "3D FEA case '{}' did not converge: {:?}",
-            case_res.name,
-            case_res.solve
+            case_res.name, case_res.solve
         );
         assert!(
             case_res.max_von_mises > 0.0 && case_res.max_displacement > 0.0,
@@ -826,8 +825,7 @@ fn v52_float_bath() {
         assert!(
             case_res.solve.converged,
             "Rocket nozzle 3D FEA case '{}' did not converge: {:?}",
-            case_res.name,
-            case_res.solve
+            case_res.name, case_res.solve
         );
     }
     r.check(Check::relative(

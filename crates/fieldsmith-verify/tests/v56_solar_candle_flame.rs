@@ -364,9 +364,7 @@ fn v56_solar_candle_flame() {
     let opt_payload: serde_json::Value = serde_json::from_str(opt_text).unwrap();
 
     let t_ign_before = solve_payload["analysis"]["objectives"][0].as_f64().unwrap();
-    let t_ign_after = opt_payload["final_objectives"][0]
-        .as_f64()
-        .unwrap();
+    let t_ign_after = opt_payload["final_objectives"][0].as_f64().unwrap();
     let has_visual_frames = solve_payload["candle_flame_visual"]["frames"]
         .as_array()
         .map(|a| a.len() == 40)

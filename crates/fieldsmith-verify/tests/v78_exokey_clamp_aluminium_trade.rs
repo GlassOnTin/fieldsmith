@@ -27,7 +27,9 @@ fn clock() -> f64 {
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 unsafe fn trim_heap() {
-    extern "C" { fn malloc_trim(pad: usize) -> i32; }
+    extern "C" {
+        fn malloc_trim(pad: usize) -> i32;
+    }
     malloc_trim(0);
 }
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
@@ -37,13 +39,20 @@ fn rss_hwm_mib() -> f64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     for line in s.lines() {
         if let Some(v) = line.strip_prefix("VmHWM:") {
-            return v.trim().trim_end_matches(" kB").trim().parse::<f64>().unwrap_or(0.0) / 1024.0;
+            return v
+                .trim()
+                .trim_end_matches(" kB")
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                / 1024.0;
         }
     }
     0.0
 }
 
-const FSM_PRELOAD: &str = include_str!("fixtures/exokey_fr4_doc4p2/fr4_1a_nut_plate_m3_preload_14mm.fsm");
+const FSM_PRELOAD: &str =
+    include_str!("fixtures/exokey_fr4_doc4p2/fr4_1a_nut_plate_m3_preload_14mm.fsm");
 
 // ---- material properties (MPa, g/cm³) ----
 struct Mat {
@@ -52,12 +61,36 @@ struct Mat {
     nu: f64,
     yield_mpa: f64, // flexural ultimate for G10, tensile yield for Al
     density: f64,
-    brinell_hb: f64, // 0 for G10 (thermoset, not a metal)
+    brinell_hb: f64,      // 0 for G10 (thermoset, not a metal)
     compressive_mpa: f64, // flatwise compressive (G10 415); for Al use yield
 }
-const G10: Mat = Mat { label: "G10/FR4", e: 21000.0, nu: 0.14, yield_mpa: 345.0, density: 1.85, brinell_hb: 0.0, compressive_mpa: 415.0 };
-const AL6061: Mat = Mat { label: "Al 6061-T6", e: 69000.0, nu: 0.33, yield_mpa: 276.0, density: 2.70, brinell_hb: 95.0, compressive_mpa: 276.0 };
-const AL7075: Mat = Mat { label: "Al 7075-T6", e: 71000.0, nu: 0.33, yield_mpa: 503.0, density: 2.81, brinell_hb: 150.0, compressive_mpa: 503.0 };
+const G10: Mat = Mat {
+    label: "G10/FR4",
+    e: 21000.0,
+    nu: 0.14,
+    yield_mpa: 345.0,
+    density: 1.85,
+    brinell_hb: 0.0,
+    compressive_mpa: 415.0,
+};
+const AL6061: Mat = Mat {
+    label: "Al 6061-T6",
+    e: 69000.0,
+    nu: 0.33,
+    yield_mpa: 276.0,
+    density: 2.70,
+    brinell_hb: 95.0,
+    compressive_mpa: 276.0,
+};
+const AL7075: Mat = Mat {
+    label: "Al 7075-T6",
+    e: 71000.0,
+    nu: 0.33,
+    yield_mpa: 503.0,
+    density: 2.81,
+    brinell_hb: 150.0,
+    compressive_mpa: 503.0,
+};
 
 // ---- Hertz line-contact constants (steel ball on socket edge) ----
 const BALL_R_MM: f64 = 2.40; // YA-0562 dia 4.80 mm
@@ -74,9 +107,16 @@ fn swap_material(src: &str, m: &Mat) -> String {
         "custommaterial fr4_nema name=\"{}\" e={} nu={} yield={} density={} wall=0.40 yield_z={} shear_z={} source=\"V78 material swap\"",
         m.label, m.e, m.nu, m.yield_mpa, m.density, m.yield_mpa, m.yield_mpa * 0.577,
     );
-    src.lines().map(|l| {
-        if l.starts_with("custommaterial fr4_nema ") { line.clone() } else { l.to_string() }
-    }).collect::<Vec<_>>().join("\n")
+    src.lines()
+        .map(|l| {
+            if l.starts_with("custommaterial fr4_nema ") {
+                line.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 struct FemResult {
@@ -97,15 +137,28 @@ fn solve_plate(m: &Mat, h: f64) -> FemResult {
     let mut peak_vm = 0.0f64;
     let mut plate_nodes = std::collections::HashSet::new();
     for e in 0..a.mesh.tets.len() {
-        if !is_plate(e) { continue; }
+        if !is_plate(e) {
+            continue;
+        }
         vol += a.mesh.tet_volume(e).abs();
         peak_vm = peak_vm.max(a.cases[0].vm_elem[e]);
-        for &v in &a.mesh.tets[e] { plate_nodes.insert(v); }
+        for &v in &a.mesh.tets[e] {
+            plate_nodes.insert(v);
+        }
     }
     // bowing: max |u_z| over plate nodes
     let u = &a.cases[0].u;
-    let bow_z = plate_nodes.iter().map(|&n| u[3 * n as usize + 2].abs()).fold(0.0f64, f64::max);
-    let res = FemResult { bow_z_mm: bow_z, peak_vm, vol_mm3: vol, tets: a.mesh.tets.len(), dofs: a.cases[0].u.len() };
+    let bow_z = plate_nodes
+        .iter()
+        .map(|&n| u[3 * n as usize + 2].abs())
+        .fold(0.0f64, f64::max);
+    let res = FemResult {
+        bow_z_mm: bow_z,
+        peak_vm,
+        vol_mm3: vol,
+        tets: a.mesh.tets.len(),
+        dofs: a.cases[0].u.len(),
+    };
     drop(a);
     drop(doc);
     unsafe { trim_heap() };
@@ -144,15 +197,36 @@ fn v78_report() {
     // Gate the honest direction (stiffer plate -> less bow); the measured ratio is reported below.
     r.check(Check::absolute(
         "FEM: Al 6061 plate bowing below G10 (stiffer plate, less bow)",
-        1.0, if al6.bow_z_mm < g10.bow_z_mm { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if al6.bow_z_mm < g10.bow_z_mm {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "FEM: Al 7075 plate bowing below G10 (stiffer)",
-        1.0, if al7.bow_z_mm < g10.bow_z_mm { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if al7.bow_z_mm < g10.bow_z_mm {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "FEM: all three plate materials elastic under preload (peak vm < yield, SF > 1)",
-        1.0, if sf(&G10, &g10) > 1.0 && sf(&AL6061, &al6) > 1.0 && sf(&AL7075, &al7) > 1.0 { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if sf(&G10, &g10) > 1.0 && sf(&AL6061, &al6) > 1.0 && sf(&AL7075, &al7) > 1.0 {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- 2. Hertzian line contact (brinelling) ------------------------------------------------
@@ -167,19 +241,43 @@ fn v78_report() {
     // Validate the line-contact model against the V77 FEM socket-rim von Mises (G10 ~142 MPa).
     r.check(Check::relative(
         "Hertz line-contact model validated vs V77 FEM G10 socket-rim vm (~142 MPa, within 25%)",
-        142.0, p0_g10, "MPa", 0.25,
+        142.0,
+        p0_g10,
+        "MPa",
+        0.25,
     ));
     r.check(Check::absolute(
         "Hertz: G10 socket edge elastic, no brinelling (p0 < flatwise compressive 415)",
-        1.0, if p0_g10 < G10.compressive_mpa { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if p0_g10 < G10.compressive_mpa {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "Hertz: Al 6061 brinells under wedging (p0 x1.61 exceeds yield 276)",
-        1.0, if p0_al6_wedge > AL6061.yield_mpa { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if p0_al6_wedge > AL6061.yield_mpa {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "Hertz: Al 7075 stays elastic under wedging (p0 x1.61 < yield 503)",
-        1.0, if p0_al7_wedge < AL7075.yield_mpa { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if p0_al7_wedge < AL7075.yield_mpa {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- 3. Weight ----------------------------------------------------------------------------
@@ -191,7 +289,10 @@ fn v78_report() {
     let al7_hand = PLATES_PER_HAND * mass(&AL7075, &al7);
     r.check(Check::relative(
         "Weight: Al 6061 / G10 mass ratio = density ratio 2.70/1.85 = 1.46x",
-        AL6061.density / G10.density, mass(&AL6061, &al6) / mass(&G10, &g10), "-", 0.02,
+        AL6061.density / G10.density,
+        mass(&AL6061, &al6) / mass(&G10, &g10),
+        "-",
+        0.02,
     ));
 
     let hwm = rss_hwm_mib();

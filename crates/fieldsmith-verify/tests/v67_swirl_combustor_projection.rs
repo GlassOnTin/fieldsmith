@@ -18,9 +18,15 @@ fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let text = result["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("missing text content for {name}: {reply}"));
@@ -49,7 +55,11 @@ fn v67_report() {
 
     let (solve_err, solve) = mcp_tool_call(&mut srv, 2, "solve_coupled_system", json!({}));
     assert!(!solve_err, "solve_coupled_system T9 failed: {solve}");
-    assert_eq!(solve["synced_to_cad_doc"], json!(true), "expected sync_cad projection: {solve}");
+    assert_eq!(
+        solve["synced_to_cad_doc"],
+        json!(true),
+        "expected sync_cad projection: {solve}"
+    );
 
     // Converged monolithic state: T_liner (K) at DOF offset +3 per station.
     let state: Vec<f64> = solve["analysis"]["state"]
@@ -62,7 +72,11 @@ fn v67_report() {
         .as_f64()
         .expect("swirl_combustor.liner_wall_temp_k");
     let n = state.len() / 4;
-    assert!(n > 1, "expected multi-station swirl state, got {} dofs", state.len());
+    assert!(
+        n > 1,
+        "expected multi-station swirl state, got {} dofs",
+        state.len()
+    );
 
     // Inspect the synced 3D temperature BC on hot_combustor_wall.
     let (_, insp) = mcp_tool_call(&mut srv, 3, "inspect", json!({}));
@@ -75,7 +89,11 @@ fn v67_report() {
     r.check(Check::absolute(
         "Synced liner BC is a continuous lerp(z, …) field",
         1.0,
-        if expr.starts_with("lerp(z,") { 1.0 } else { 0.0 },
+        if expr.starts_with("lerp(z,") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -89,7 +107,11 @@ fn v67_report() {
     let mut peak_state_c = f64::NEG_INFINITY;
     for i in 0..n {
         let tl_k = state[i * 4 + 3];
-        let expected_c = if tl_k > 273.15 { tl_k } else { fallback_liner_k } - 273.15;
+        let expected_c = if tl_k > 273.15 {
+            tl_k
+        } else {
+            fallback_liner_k
+        } - 273.15;
         let z3d = 43.0 + (i as f64) * 60.0 / ((n - 1) as f64);
         let got = f.eval([0.0, 0.0, z3d]);
         let rel = ((got - expected_c) / expected_c).abs();
@@ -108,7 +130,11 @@ fn v67_report() {
     r.check(Check::absolute(
         "Liner profile is non-constant (max − min > 1 K, not the old scalar)",
         1.0,
-        if profile_max - profile_min > 1.0 { 1.0 } else { 0.0 },
+        if profile_max - profile_min > 1.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));

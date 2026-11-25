@@ -4,11 +4,11 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A27`)](#1-analytic-verification-tests-a1a27--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V82`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A27`)](#1-analytic-verification-tests-a1a27--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V83`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
-- **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`, `T29`)](#3-multiphysics-case-studies-t8t13-t16t18-t29)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), ExoKey §4.2 double-ball clamp G10 vs Aluminium brinelling trade (`T29`, `V77`/`V78`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
+- **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`, `T29`–`T30`)](#3-multiphysics-case-studies-t8t13-t16t18-t29t30)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), ExoKey §4.2 double-ball clamp G10 vs Aluminium brinelling trade (`T29`, `V77`/`V78`), converged 3D-FEA ↔ 1D graded-TPMS channel fixed-point liner (`T30`, `V83`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V82.md`)](#4-automated-verification-suite-reports-v1v82)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V83.md`)](#4-automated-verification-suite-reports-v1v83)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
@@ -74,7 +74,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 
 ---
 
-## 3. Multiphysics Case Studies (`T8`–`T13`, `T16`–`T18`, `T29`)
+## 3. Multiphysics Case Studies (`T8`–`T13`, `T16`–`T18`, `T29`–`T30`)
 
 | ID | Title | Domain & Coupled Physics | Literate `.fsm` Source | Verification Report |
 | :--- | :--- | :--- | :--- | :--- |
@@ -88,10 +88,11 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 | **T17** | [T17 — Open-Hardware Regeneratively Cooled Liquid Rocket Chamber: GOX/Ethanol De Laval Contour & Stress-Graded TPMS Gyroid Jacket](case-studies/T17-regenerative-rocket-nozzle.md) | Verified by V60, V68 & V71 (De Laval Pappus + Lamé + Tubular Modal + Continuous 1D→3D Bartz/Robin Projection + CLI bridge) | [`T17-regenerative-rocket-nozzle.fsm`](../examples/case-studies/T17-regenerative-rocket-nozzle.fsm) | [`V60`](verification/V60.md), [`V20`](verification/V20.md), [`V68`](verification/V68.md), [`V71`](verification/V71.md) |
 | **T18** | [T18 — 3D FSI Slosh Baffle & Graded TPMS Wick FEA + 1D/2D Reduced-Order Free-Surface Spout-Lip & Peregrine Wave Workbench](case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.md) | Verified by V66 · Multi-Regime Free-Surface (spout-lip Regime IV, Peregrine I→II→III air entrainment, 3D FSI baffle) | [`T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm`](../examples/case-studies/T18-multi-regime-free-surface-spout-and-peregrine-wave.fsm) | [`V66`](verification/V66.md) |
 | **T29** | [T29 — ExoKey §4.2 Double-Ball Dogbone Clamp — G10/FR4 vs Aluminium 6061/7075 Material & Brinelling Trade Study (V77 / V78)](case-studies/T29-exokey-dogbone-clamp-material-trade.md) | Verified by V77 & V78 · 3D P2 Multi-Material Clamp Preload + Socket-Rim Hertzian Line-Contact Brinelling Trade (`?example=exokey-clamp`) | [`T29-exokey-dogbone-clamp-material-trade.fsm`](../examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm) | [`V77`](verification/V77.md), [`V78`](verification/V78.md) |
+| **T30** | [T30 — Converged 3D-FEA ↔ 1D Graded-TPMS Channel Fixed-Point Cooling Liner (V83)](case-studies/T30-coupled-channel-3d-fixed-point.md) | Verified by V83 · Unified SDF/TPMS `porous_fill` Channel Extractor + Aitken Δ² 3D↔1D Fixed-Point Closure (`?example=coupled-channel-fixed-point`) | [`T30-coupled-channel-3d-fixed-point.fsm`](../examples/case-studies/T30-coupled-channel-3d-fixed-point.fsm) | [`V83`](verification/V83.md) |
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V82`)
+## 4. Automated Verification Suite Reports (`V1`–`V83`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 

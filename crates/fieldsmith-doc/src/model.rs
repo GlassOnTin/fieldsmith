@@ -86,6 +86,10 @@ pub struct Document {
     /// reduced-order machine model + deflection pre-compensation engine in core.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine_block: Option<MachineSpec>,
+    /// Optional 1D SDF / graded-TPMS channel <-> 3D P2 thermo-elastic coupling specification
+    /// (`channel region=<id> axis=z|r|x|y mode=auto|interior_void|solid_core|porous_fill ...`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<ChannelCouplingSpec>,
 }
 
 impl Default for Document {
@@ -116,6 +120,7 @@ impl Default for Document {
             sketch_features: Vec::new(),
             system_block: None,
             machine_block: None,
+            channel: None,
         }
     }
 }
@@ -950,6 +955,125 @@ fn default_machine_map_n() -> usize {
     41
 }
 
+/// Coupled 1D SDF / graded-TPMS channel <-> 3D P2 thermo-elastic FEA specification (`channel ...`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelCouplingSpec {
+    /// Surface region id receiving bound `Convection` / `Pressure` BCs and providing 3D `T_wall(s)` / `δ_n(s)`.
+    pub region: String,
+    /// March axis (`"x"`, `"y"`, `"z"`, or `"r"`).
+    #[serde(default = "default_channel_axis")]
+    pub axis: String,
+    /// Passage extraction mode (`"auto"`, `"interior_void"`, `"solid_core"`, or `"porous_fill"`).
+    #[serde(default = "default_channel_mode")]
+    pub mode: String,
+    /// Optional shape node id to slice instead of the full document body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    /// Axial / radial station count (`4..=200`).
+    #[serde(default = "default_channel_stations")]
+    pub stations: usize,
+    /// Optional `[s_start, s_end]` span in mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<[f64; 2]>,
+    /// Optional transverse marching-squares spacing `h` in mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice_h: Option<f64>,
+    /// Mass flow rate `ṁ` in kg/s.
+    #[serde(default = "default_channel_mdot")]
+    pub mdot: f64,
+    /// Fluid density `ρ` in kg/m³.
+    #[serde(default = "default_channel_density")]
+    pub density: f64,
+    /// Dynamic viscosity `μ` in Pa·s.
+    #[serde(default = "default_channel_viscosity")]
+    pub viscosity: f64,
+    /// Fluid thermal conductivity `k_f` in W/(m·K).
+    #[serde(default = "default_channel_k")]
+    pub conductivity: f64,
+    /// Fluid specific heat `c_p` in J/(kg·K).
+    #[serde(default = "default_channel_cp")]
+    pub cp: f64,
+    /// Wall sand-grain roughness `ε` in mm.
+    #[serde(default = "default_channel_roughness")]
+    pub roughness: f64,
+    /// Inlet static pressure `p_in` in MPa.
+    #[serde(default = "default_channel_pin")]
+    pub pin: f64,
+    /// Inlet bulk temperature `T_in` in °C.
+    #[serde(default = "default_channel_tin")]
+    pub tin: f64,
+    /// Initial/reference wall temperature `T_wall^(0)` in °C.
+    #[serde(default = "default_channel_twall")]
+    pub twall: f64,
+    /// Thermal case name for the bound Robin `Convection` BC.
+    #[serde(default = "default_channel_thermal_case")]
+    pub thermal_case: String,
+    /// Optional mechanical case name for the bound static `Pressure` BC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_case: Option<String>,
+    /// Iterate 3D P2 FEA `T_wall_3D(s)` <-> 1D channel march with Aitken Δ² relaxation until convergence.
+    #[serde(default = "default_channel_fixed_point")]
+    pub fixed_point: bool,
+    /// Convergence tolerance `max_s |T_wall^(k+1)(s) - T_wall^(k)(s)|` in °C.
+    #[serde(default = "default_channel_tol")]
+    pub tol: f64,
+    /// Maximum Picard/Aitken fixed-point iterations.
+    #[serde(default = "default_channel_max_iters")]
+    pub max_iters: usize,
+    /// Feed solved 3D thermo-elastic / pressure normal displacement `δ_n(s)` back into passage clearance `A(s)`.
+    #[serde(default)]
+    pub compliance_feedback: bool,
+}
+
+fn default_channel_axis() -> String {
+    "z".to_string()
+}
+fn default_channel_mode() -> String {
+    "auto".to_string()
+}
+fn default_channel_stations() -> usize {
+    24
+}
+fn default_channel_mdot() -> f64 {
+    0.05
+}
+fn default_channel_density() -> f64 {
+    997.0
+}
+fn default_channel_viscosity() -> f64 {
+    8.9e-4
+}
+fn default_channel_k() -> f64 {
+    0.60
+}
+fn default_channel_cp() -> f64 {
+    4182.0
+}
+fn default_channel_roughness() -> f64 {
+    0.005
+}
+fn default_channel_pin() -> f64 {
+    0.50
+}
+fn default_channel_tin() -> f64 {
+    20.0
+}
+fn default_channel_twall() -> f64 {
+    120.0
+}
+fn default_channel_thermal_case() -> String {
+    "Channel Thermal".to_string()
+}
+fn default_channel_fixed_point() -> bool {
+    true
+}
+fn default_channel_tol() -> f64 {
+    0.05
+}
+fn default_channel_max_iters() -> usize {
+    12
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlasticityLaw {
@@ -1237,6 +1361,7 @@ impl Document {
                 || self.custom_materials.iter().any(|m| m.id == c.target)
                 || (c.target == "fill" && self.fill.is_some())
                 || (c.target == "hx" && self.hx.is_some())
+                || (c.target == "channel" && self.channel.is_some())
                 || self.temperatures.iter().any(|t| t.id == c.target)
                 || self.convections.iter().any(|v| v.id == c.target)
                 || self.heat_fluxes.iter().any(|v| v.id == c.target);
@@ -1667,6 +1792,87 @@ impl Document {
                 errs.push("hx pout= must be a finite pressure in kPa".into());
             }
         }
+        if let Some(ch) = &self.channel {
+            if !region_ids.contains(&ch.region.as_str()) {
+                errs.push(format!(
+                    "channel region refers to missing region '{}'",
+                    ch.region
+                ));
+            }
+            if !matches!(ch.axis.to_ascii_lowercase().as_str(), "x" | "y" | "z" | "r") {
+                errs.push(format!(
+                    "channel axis '{}' is invalid (expected x, y, z, or r)",
+                    ch.axis
+                ));
+            }
+            let mode_lo = ch.mode.to_ascii_lowercase();
+            if !matches!(
+                mode_lo.as_str(),
+                "auto"
+                    | "void"
+                    | "interior"
+                    | "interior_void"
+                    | "hole"
+                    | "solid"
+                    | "core"
+                    | "solid_core"
+                    | "porous"
+                    | "porous_fill"
+                    | "tpms"
+                    | "fill"
+            ) {
+                errs.push(format!(
+                    "channel mode '{}' is invalid (expected auto, interior_void, solid_core, or porous_fill)",
+                    ch.mode
+                ));
+            }
+            if matches!(mode_lo.as_str(), "porous" | "porous_fill" | "tpms" | "fill")
+                && self.fill.is_none()
+            {
+                errs.push(
+                    "channel mode=porous_fill requires a `fill` statement in the document".into(),
+                );
+            }
+            if let Some(ref nid) = ch.node_id {
+                if !ids.contains(nid) {
+                    errs.push(format!("channel node refers to missing shape '{nid}'"));
+                }
+            }
+            if let Some([a, b]) = ch.span {
+                if !(a.is_finite() && b.is_finite() && b > a) {
+                    errs.push("channel span=(s0, s1) must satisfy s1 > s0".into());
+                }
+            }
+            if !(ch.mdot.is_finite() && ch.mdot >= 0.0) {
+                errs.push("channel mdot= must be finite and >= 0".into());
+            }
+            if !(ch.density.is_finite() && ch.density > 0.0) {
+                errs.push("channel density= must be finite and > 0".into());
+            }
+            if !(ch.viscosity.is_finite() && ch.viscosity > 0.0) {
+                errs.push("channel viscosity= must be finite and > 0".into());
+            }
+            if !(ch.conductivity.is_finite() && ch.conductivity > 0.0) {
+                errs.push("channel conductivity= must be finite and > 0".into());
+            }
+            if !(ch.cp.is_finite() && ch.cp > 0.0) {
+                errs.push("channel cp= must be finite and > 0".into());
+            }
+            if !(ch.tol.is_finite() && ch.tol > 0.0) {
+                errs.push("channel tol= must be finite and > 0".into());
+            }
+            if ch.max_iters == 0 || ch.max_iters > 200 {
+                errs.push("channel max_iters= must satisfy 1 <= max_iters <= 200".into());
+            }
+            if let Some(ref pcase) = ch.pressure_case {
+                if pcase == &ch.thermal_case {
+                    errs.push(format!(
+                        "channel thermal_case and pressure_case cannot share case name '{}'",
+                        ch.thermal_case
+                    ));
+                }
+            }
+        }
         if let Some(t) = self.solve.t_ref {
             if !t.is_finite() {
                 errs.push("solve tref= is not a finite number".into());
@@ -1872,7 +2078,10 @@ impl Document {
                 && hc.mat != "part"
                 && crate::materials::find(self, &hc.mat).is_none()
             {
-                errs.push(format!("Unknown material '{}' on hertz '{}'", hc.mat, hc.id));
+                errs.push(format!(
+                    "Unknown material '{}' on hertz '{}'",
+                    hc.mat, hc.id
+                ));
             }
             if crate::materials::find(self, &hc.indenter).is_none() {
                 errs.push(format!(

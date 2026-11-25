@@ -15,22 +15,34 @@ use std::path::PathBuf;
 
 fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
     let req = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string();
-    let raw = srv.handle(&req).unwrap_or_else(|| panic!("expected reply for {method}"));
+    let raw = srv
+        .handle(&req)
+        .unwrap_or_else(|| panic!("expected reply for {method}"));
     serde_json::from_str(&raw).unwrap_or_else(|e| panic!("invalid reply ({e}): {raw}"))
 }
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
-    let text = result["content"][0]["text"].as_str().unwrap_or_else(|| panic!("no text for {name}"));
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let text = result["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no text for {name}"));
     let payload = serde_json::from_str::<Value>(text).unwrap_or_else(|_| json!({"text":text}));
     (is_error, payload)
 }
 
 fn read_example(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(rel);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -42,7 +54,9 @@ fn section<'a>(solve: &'a Value, name: &str) -> &'a Value {
 }
 
 fn sec_entry(solve: &Value, name: &str) -> f64 {
-    section(solve, name)["entry"].as_f64().unwrap_or_else(|| panic!("{name}.entry"))
+    section(solve, name)["entry"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{name}.entry"))
 }
 
 /// Mirror of the core's `smooth_max` (declarative_system.rs) so the independent homogenisation
@@ -74,7 +88,8 @@ fn v74_report() {
     let mut srv = Server::new();
     let (open_err, open) = mcp_tool_call(&mut srv, 1, "open", json!({"doc": a27_raw}));
     assert!(!open_err, "open A27 failed: {open}");
-    let (solve_err, solve) = mcp_tool_call(&mut srv, 2, "solve", json!({"kind":"solve","dofs":12000}));
+    let (solve_err, solve) =
+        mcp_tool_call(&mut srv, 2, "solve", json!({"kind":"solve","dofs":12000}));
     assert!(!solve_err, "MCP A27 solve failed: {solve}");
 
     // Annular TPMS core area: gap b=4 mm, skin=1 mm inset on both meridional faces → core height 2 mm.
@@ -91,14 +106,18 @@ fn v74_report() {
     r.check(Check::relative(
         "Radial outlet TPMS core area A_core(19) = 2π·19·(b−2·skin)",
         2.0 * PI * 19.0 * core_h,
-        section(&solve, "A_core")["exit"].as_f64().expect("A_core.exit"),
+        section(&solve, "A_core")["exit"]
+            .as_f64()
+            .expect("A_core.exit"),
         "mm²",
         0.01,
     ));
     r.check(Check::relative(
         "Radial mean TPMS core area = 2π·12.5·(b−2·skin) (linear in r)",
         2.0 * PI * 12.5 * core_h,
-        section(&solve, "A_core")["mean"].as_f64().expect("A_core.mean"),
+        section(&solve, "A_core")["mean"]
+            .as_f64()
+            .expect("A_core.mean"),
         "mm²",
         0.01,
     ));
@@ -152,7 +171,9 @@ fn v74_report() {
         "-",
         1e-9,
     ));
-    let rho_out = section(&solve, "Rho_core")["exit"].as_f64().expect("Rho_core.exit");
+    let rho_out = section(&solve, "Rho_core")["exit"]
+        .as_f64()
+        .expect("Rho_core.exit");
     r.check(Check::absolute(
         "fill_rho rises along r as the lattice densifies (ρ 0.3→0.7 grading)",
         1.0,
@@ -166,7 +187,11 @@ fn v74_report() {
         if sec_entry(&solve, "K_perm") > 0.0
             && sec_entry(&solve, "D_cell") > 0.0
             && sec_entry(&solve, "a_wet") > 0.0
-        { 1.0 } else { 0.0 },
+        {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -176,7 +201,11 @@ fn v74_report() {
     r.check(Check::absolute(
         "A27 radial @assert contracts (A_core entry/exit, fill_rho, K, Δp) pass verify",
         1.0,
-        if ver["status"] == json!("ok") { 1.0 } else { 0.0 },
+        if ver["status"] == json!("ok") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -188,7 +217,10 @@ fn v74_report() {
     r.check(Check::absolute(
         "Radial fill_* section now accepted by validation (V74 lifts V72 planar-only limit)",
         0.0,
-        probe_problems.iter().filter(|p| p.contains("radial") && p.contains("fill")).count() as f64,
+        probe_problems
+            .iter()
+            .filter(|p| p.contains("radial") && p.contains("fill"))
+            .count() as f64,
         "problems",
         0.0,
     ));
@@ -198,19 +230,32 @@ fn v74_report() {
     let mut srv27 = Server::new();
     let (o27, _) = mcp_tool_call(&mut srv27, 10, "open", json!({"doc": t27_raw}));
     assert!(!o27, "open T27 failed");
-    let (s27_err, s27) = mcp_tool_call(&mut srv27, 11, "solve", json!({"kind":"solve","dofs":16000}));
+    let (s27_err, s27) = mcp_tool_call(
+        &mut srv27,
+        11,
+        "solve",
+        json!({"kind":"solve","dofs":16000}),
+    );
     assert!(!s27_err, "T27 solve failed: {s27}");
     r.check(Check::absolute(
         "Planar regression: T27 axis=z gyroid core A_core.mean ≥ 400 mm² (shipped contract)",
         1.0,
-        if section(&s27, "A_core")["mean"].as_f64().unwrap_or(0.0) >= 400.0 { 1.0 } else { 0.0 },
+        if section(&s27, "A_core")["mean"].as_f64().unwrap_or(0.0) >= 400.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Planar regression: T27 axis=z rib-widened core A_core.max ≥ 520 mm² (shipped contract)",
         1.0,
-        if section(&s27, "A_core")["max"].as_f64().unwrap_or(0.0) >= 520.0 { 1.0 } else { 0.0 },
+        if section(&s27, "A_core")["max"].as_f64().unwrap_or(0.0) >= 520.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));

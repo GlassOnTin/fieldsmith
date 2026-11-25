@@ -24,7 +24,11 @@ fn v66_report() {
     r.check(Check::absolute(
         "Spout-lip auto-selects Regime IV implicit_stokes_visco_capillary (Oh ≫ 1)",
         1.0,
-        if spout.primary_regime_code == "implicit_stokes_visco_capillary" { 1.0 } else { 0.0 },
+        if spout.primary_regime_code == "implicit_stokes_visco_capillary" {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -38,21 +42,33 @@ fn v66_report() {
     r.check(Check::absolute(
         "Implicit vs explicit viscous time-step speedup ≥ 1e3×",
         1.0,
-        if sl.implicit_stiffness_speedup >= 1e3 { 1.0 } else { 0.0 },
+        if sl.implicit_stiffness_speedup >= 1e3 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Reverse-flow heel back-flow diversion in [10, 25] %",
         1.0,
-        if (10.0..=25.0).contains(&sl.backflow_diversion_pct) { 1.0 } else { 0.0 },
+        if (10.0..=25.0).contains(&sl.backflow_diversion_pct) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Bad spout-skin glass flushed to knurl ≥ 90 %",
         1.0,
-        if sl.bad_glass_to_knurl_rejection_pct >= 90.0 { 1.0 } else { 0.0 },
+        if sl.bad_glass_to_knurl_rejection_pct >= 90.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -63,7 +79,11 @@ fn v66_report() {
     r.check(Check::absolute(
         "Peregrine 3-zone auto-partition (Potential → DFSPH → Hinze CSF)",
         1.0,
-        if peregrine.regime_zones.len() >= 3 { 1.0 } else { 0.0 },
+        if peregrine.regime_zones.len() >= 3 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -75,21 +95,33 @@ fn v66_report() {
     r.check(Check::absolute(
         "Hinze bubble radius in physical breaking-wave band [0.5, 5] mm",
         1.0,
-        if (0.5..=5.0).contains(&pa.hinze_bubble_radius_mm) { 1.0 } else { 0.0 },
+        if (0.5..=5.0).contains(&pa.hinze_bubble_radius_mm) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Plunging-jet tip velocity u_jet > 0 (overturning breaker)",
         1.0,
-        if pa.plunging_jet_velocity_m_s > 0.0 { 1.0 } else { 0.0 },
+        if pa.plunging_jet_velocity_m_s > 0.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Entrained air void fraction α_air in [10, 40] %",
         1.0,
-        if (10.0..=40.0).contains(&pa.entrained_air_void_fraction_pct) { 1.0 } else { 0.0 },
+        if (10.0..=40.0).contains(&pa.entrained_air_void_fraction_pct) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -99,14 +131,22 @@ fn v66_report() {
     r.check(Check::absolute(
         "Peak FSI slosh impact pressure on baffle > 0",
         1.0,
-        if fsi.peak_fsi_impact_pressure_kpa > 0.0 { 1.0 } else { 0.0 },
+        if fsi.peak_fsi_impact_pressure_kpa > 0.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Integrated hydrodynamic baffle force > 0",
         1.0,
-        if fsi.total_fsi_baffle_force_n > 0.0 { 1.0 } else { 0.0 },
+        if fsi.total_fsi_baffle_force_n > 0.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -141,14 +181,22 @@ fn v66_report() {
     r.check(Check::absolute(
         "Case 1 hydrodynamic FSI peak stress σ_vm ≥ 0.02 MPa (@assert)",
         1.0,
-        if c1.solve.converged && c1.max_vm_elem >= 0.02 { 1.0 } else { 0.0 },
+        if c1.solve.converged && c1.max_vm_elem >= 0.02 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Case 2 thermocapillary Marangoni peak stress σ_vm ≥ 1.0 MPa (@assert)",
         1.0,
-        if c2.solve.converged && c2.max_vm_elem >= 1.0 { 1.0 } else { 0.0 },
+        if c2.solve.converged && c2.max_vm_elem >= 1.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -163,15 +211,24 @@ fn v66_report() {
              {:.2} %, breaker `{}`. FSI dam-break: peak impact p = {:.4} kPa, baffle force \
              {:.3} N, root moment {:.3} N·mm. The T18 .fsm validates and solves both 3D P2 \
              cases at 20 k DOF: Case 1 σ_vm = {:.4} MPa, Case 2 σ_vm = {:.4} MPa.",
-            sl.glass_viscosity_pa_s, sl.equilibrium_ribbon_thickness_mm,
-            sl.implicit_stiffness_speedup, sl.backflow_diversion_pct,
-            sl.bad_glass_to_knurl_rejection_pct, sl.stagnation_saddle_x_mm,
-            peregrine.regime_zones.len(), pa.plunging_jet_velocity_m_s,
-            pa.trapped_air_tube_radius_mm, pa.hinze_bubble_radius_mm, hinze_exact_mm,
-            pa.entrained_air_void_fraction_pct, pa.breaker_type,
-            fsi.peak_fsi_impact_pressure_kpa, fsi.total_fsi_baffle_force_n,
+            sl.glass_viscosity_pa_s,
+            sl.equilibrium_ribbon_thickness_mm,
+            sl.implicit_stiffness_speedup,
+            sl.backflow_diversion_pct,
+            sl.bad_glass_to_knurl_rejection_pct,
+            sl.stagnation_saddle_x_mm,
+            peregrine.regime_zones.len(),
+            pa.plunging_jet_velocity_m_s,
+            pa.trapped_air_tube_radius_mm,
+            pa.hinze_bubble_radius_mm,
+            hinze_exact_mm,
+            pa.entrained_air_void_fraction_pct,
+            pa.breaker_type,
+            fsi.peak_fsi_impact_pressure_kpa,
+            fsi.total_fsi_baffle_force_n,
             fsi.fsi_root_bending_moment_n_mm,
-            c1.max_vm_elem, c2.max_vm_elem,
+            c1.max_vm_elem,
+            c2.max_vm_elem,
         ),
     );
     r.section(

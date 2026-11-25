@@ -354,10 +354,12 @@ pub fn evaluate_vna_point(
     let k0 = 2.0 * PI / lambda_0_mm; // rad/mm
 
     // 1. Effective permittivity ε_eff of the 3D-printed TPU/PA12 antenna pod + CFRP capacitive proximity
-    let fill_factor = (spec.dielectric_pod_wall_mm / (spec.dielectric_pod_wall_mm + 2.4)).clamp(0.0, 0.85);
-    let cfrp_eff_dist_mm = (spec.cfrp_standoff_mm.powi(2) + (0.75 * spec.elevation_above_plate_mm).powi(2))
-        .sqrt()
-        .max(2.0);
+    let fill_factor =
+        (spec.dielectric_pod_wall_mm / (spec.dielectric_pod_wall_mm + 2.4)).clamp(0.0, 0.85);
+    let cfrp_eff_dist_mm = (spec.cfrp_standoff_mm.powi(2)
+        + (0.75 * spec.elevation_above_plate_mm).powi(2))
+    .sqrt()
+    .max(2.0);
     // Proximity to the carbon plate increases effective fringe capacitance
     let proximity_cap_loading = 0.22 * (-cfrp_eff_dist_mm / 14.0).exp();
     let eps_eff = 1.0 + fill_factor * (spec.pod_eps_r - 1.0) * 0.42 + proximity_cap_loading;
@@ -398,7 +400,8 @@ pub fn evaluate_vna_point(
     // the out-of-phase image current cancels radiation resistance R_rad and injects eddy-current
     // resistance R_cfrp_eddy plus inductive/capacitive image reactance X_image.
     let image_coupling = (1.15 / (1.0 + 0.35 * kd_image)).clamp(0.02, 0.92) * topo_cfrp_exposure;
-    let r_rad_freespace = 73.1 * topo_r_scale * (freq_ghz / f_res_unloaded_ghz).powf(1.85).clamp(0.25, 2.6);
+    let r_rad_freespace =
+        73.1 * topo_r_scale * (freq_ghz / f_res_unloaded_ghz).powf(1.85).clamp(0.25, 2.6);
 
     // Image radiation cancellation when d_cfrp < λ/8
     let r_rad_effective = (r_rad_freespace * (1.0 - 0.78 * image_coupling * j0.max(0.0))).max(4.5);
@@ -455,7 +458,8 @@ pub fn evaluate_vna_point(
     };
     let k_sep = (k0 * spatial_sep_mm).max(0.35);
     let cfrp_common_mode = 0.14 * (-cfrp_eff_dist_mm / 12.0).exp();
-    let s21_lin = ((0.52 * pol_coupling + 0.08) / k_sep.powf(0.85) + cfrp_common_mode).clamp(1e-3, 0.85);
+    let s21_lin =
+        ((0.52 * pol_coupling + 0.08) / k_sep.powf(0.85) + cfrp_common_mode).clamp(1e-3, 0.85);
     let s21_db = 20.0 * s21_lin.log10();
 
     let radiation_efficiency = (r_rad_effective / r_total_unmatched.max(1e-6)).clamp(0.05, 0.99);
@@ -556,10 +560,12 @@ pub fn evaluate_directional_gain_dbi(
     // CFRP Carbon Frame + LiPo Battery Shadowing & Edge Diffraction:
     // Rear-mounted antennas look through the carbon body + 4S LiPo + Aluminum camera cage when looking forward (+Y, φ = +π/2)
     // and slightly downward (θ > π/2). Rising elevation `elevation_above_plate_mm` and `cfrp_standoff_mm` clear the Fresnel zone!
-    let cfrp_eff_dist = (spec.cfrp_standoff_mm.powi(2) + spec.elevation_above_plate_mm.powi(2)).sqrt();
+    let cfrp_eff_dist =
+        (spec.cfrp_standoff_mm.powi(2) + spec.elevation_above_plate_mm.powi(2)).sqrt();
     let forward_align = (uy.max(0.0)).powf(2.2) * (1.0 - (uz - 0.18).powi(2) * 1.8).clamp(0.1, 1.0);
     let clearance_ratio = (cfrp_eff_dist / (0.28 * lambda_mm + 6.0)).clamp(0.08, 2.5);
-    let body_shadow_db = (11.5 * forward_align / (0.45 + 1.45 * clearance_ratio.powf(1.3))).clamp(0.0, 16.5);
+    let body_shadow_db =
+        (11.5 * forward_align / (0.45 + 1.45 * clearance_ratio.powf(1.3))).clamp(0.0, 16.5);
 
     // 4 × 1404 Brushless Motor Bell Azimuthal Diffraction Lobes:
     // DeadCat motor azimuths: Front-Right (+18°), Front-Left (162°), Rear-Right (-34°), Rear-Left (-146°)
@@ -776,10 +782,15 @@ fn summarise_band(
     // Friis Link Budget Range (km) for ExpressLRS 250 Hz / Lora mode (`RX_sens = -108 dBm` at 2.4 GHz, `-115 dBm` at 900 MHz)
     // using the p10 blind-spot gain floor (so the link survives banked turns) with 12 dB fade margin.
     let tx_dbm = 10.0 * spec.tx_power_mw.max(1.0).log10();
-    let rx_sens_dbm = if target_freq_ghz < 1.5 { -115.0 } else { -108.0 };
+    let rx_sens_dbm = if target_freq_ghz < 1.5 {
+        -115.0
+    } else {
+        -108.0
+    };
     let g_tx_ground_dbi = 3.5;
     let fade_margin_db = 14.0;
-    let max_fspl_db = tx_dbm + g_tx_ground_dbi + p10_blind_spot_floor_dbi - rx_sens_dbm - fade_margin_db;
+    let max_fspl_db =
+        tx_dbm + g_tx_ground_dbi + p10_blind_spot_floor_dbi - rx_sens_dbm - fade_margin_db;
     // FSPL(dB) = 20 log10(d_km) + 20 log10(f_MHz) + 32.44
     let f_mhz = target_freq_ghz * 1000.0;
     let log10_d_km = (max_fspl_db - 20.0 * f_mhz.log10() - 32.44) / 20.0;
@@ -920,8 +931,7 @@ pub fn analyze_drone_antenna(spec: &DroneAntennaDesignSpec) -> DroneAntennaAnaly
         && floor_min >= -6.5;
 
     let mut notes = Vec::new();
-    if low_band_summary.cfrp_power_loss_pct > 20.0 || high_band_summary.cfrp_power_loss_pct > 20.0
-    {
+    if low_band_summary.cfrp_power_loss_pct > 20.0 || high_band_summary.cfrp_power_loss_pct > 20.0 {
         notes.push(format!(
             "High CFRP Eddy-Current Loss ({:.1}% at 915 MHz, {:.1}% at 2.44 GHz): the antenna sits only {:.1} mm from the conductive carbon plate. Increase CFRP standoff d_cfrp ≥ 20 mm and elevation ≥ 14 mm.",
             low_band_summary.cfrp_power_loss_pct,
@@ -995,10 +1005,12 @@ pub fn optimise_drone_antenna(
         no_match.match_shunt_pf = 0.0;
         let rep = analyze_drone_antenna(&no_match);
 
-        let ratio_low = (rep.low_band_summary.resonant_freq_ghz / cur.target_low_freq_ghz).clamp(0.82, 1.22);
+        let ratio_low =
+            (rep.low_band_summary.resonant_freq_ghz / cur.target_low_freq_ghz).clamp(0.82, 1.22);
         cur.low_band_arm_length_mm = (cur.low_band_arm_length_mm * ratio_low).clamp(105.0, 175.0);
 
-        let ratio_high = (rep.high_band_summary.resonant_freq_ghz / cur.target_high_freq_ghz).clamp(0.82, 1.22);
+        let ratio_high =
+            (rep.high_band_summary.resonant_freq_ghz / cur.target_high_freq_ghz).clamp(0.82, 1.22);
         cur.high_band_arm_length_mm = (cur.high_band_arm_length_mm * ratio_high).clamp(38.0, 68.0);
 
         // 1b. Step CFRP standoff, elevation, pod wall, and diversity skew along descent directions
@@ -1039,21 +1051,27 @@ pub fn optimise_drone_antenna(
         // Re-centre lengths around exact reactance zero-crossing
         for &delta_l in &[-1.8, -0.6, 0.6, 1.8] {
             let mut trial = cur.clone();
-            trial.low_band_arm_length_mm = (cur.low_band_arm_length_mm + delta_l).clamp(105.0, 175.0);
+            trial.low_band_arm_length_mm =
+                (cur.low_band_arm_length_mm + delta_l).clamp(105.0, 175.0);
             let (l_nh, c_pf) = suggest_l_network_matching(&trial);
             trial.match_series_nh = l_nh;
             trial.match_shunt_pf = c_pf;
-            if analyze_drone_antenna(&trial).composite_cost_j < analyze_drone_antenna(&cur).composite_cost_j {
+            if analyze_drone_antenna(&trial).composite_cost_j
+                < analyze_drone_antenna(&cur).composite_cost_j
+            {
                 cur = trial;
             }
         }
         for &delta_h in &[-0.9, -0.3, 0.3, 0.9] {
             let mut trial = cur.clone();
-            trial.high_band_arm_length_mm = (cur.high_band_arm_length_mm + delta_h).clamp(38.0, 68.0);
+            trial.high_band_arm_length_mm =
+                (cur.high_band_arm_length_mm + delta_h).clamp(38.0, 68.0);
             let (l_nh, c_pf) = suggest_l_network_matching(&trial);
             trial.match_series_nh = l_nh;
             trial.match_shunt_pf = c_pf;
-            if analyze_drone_antenna(&trial).composite_cost_j < analyze_drone_antenna(&cur).composite_cost_j {
+            if analyze_drone_antenna(&trial).composite_cost_j
+                < analyze_drone_antenna(&cur).composite_cost_j
+            {
                 cur = trial;
             }
         }
@@ -1611,19 +1629,22 @@ impl CoupledEngineeringSystem for DeadCatGeminiAntennaSystem {
             let dg_div = w[base + 3] - target[base + 3];
 
             let t0 = 0.45 * inv_dt * (w[base] - w_prev.get(base).copied().unwrap_or(w[base]));
-            let t1 =
-                0.45 * inv_dt * (w[base + 1] - w_prev.get(base + 1).copied().unwrap_or(w[base + 1]));
-            let t2 =
-                0.45 * inv_dt * (w[base + 2] - w_prev.get(base + 2).copied().unwrap_or(w[base + 2]));
-            let t3 =
-                0.45 * inv_dt * (w[base + 3] - w_prev.get(base + 3).copied().unwrap_or(w[base + 3]));
+            let t1 = 0.45
+                * inv_dt
+                * (w[base + 1] - w_prev.get(base + 1).copied().unwrap_or(w[base + 1]));
+            let t2 = 0.45
+                * inv_dt
+                * (w[base + 2] - w_prev.get(base + 2).copied().unwrap_or(w[base + 2]));
+            let t3 = 0.45
+                * inv_dt
+                * (w[base + 3] - w_prev.get(base + 3).copied().unwrap_or(w[base + 3]));
 
             // Coupled nonlinear dual-band sleeve-trap impedance + CFRP Leontovich eddy current + azimuthal pattern balance:
-            r[base] =
-                t0 + di900 + 0.12 * di2400 + 0.85 * dj_cfrp + 1.5e-4 * di900 * (di900 / 45.0);
+            r[base] = t0 + di900 + 0.12 * di2400 + 0.85 * dj_cfrp + 1.5e-4 * di900 * (di900 / 45.0);
             r[base + 1] =
                 t1 + di2400 + 0.12 * di900 + 0.65 * dj_cfrp + 1.5e-4 * di2400 * (di2400 / 45.0);
-            r[base + 2] = t2 + dj_cfrp - 0.018 * di900 - 0.012 * di2400 + 2.0e-3 * dj_cfrp * dj_cfrp;
+            r[base + 2] =
+                t2 + dj_cfrp - 0.018 * di900 - 0.012 * di2400 + 2.0e-3 * dj_cfrp * dj_cfrp;
             r[base + 3] = t3 + dg_div - 0.015 * di900 - 0.020 * di2400
                 + 0.45 * dj_cfrp
                 + 1.0e-3 * dg_div * dg_div;
@@ -1686,14 +1707,7 @@ impl CoupledEngineeringSystem for DeadCatGeminiAntennaSystem {
             + 5.0e-4 * mean_i900
             - 0.02 * mean_jcfrp;
 
-        vec![
-            s11_915,
-            s11_2440,
-            s21_worst,
-            eff_min,
-            floor_min,
-            range_min,
-        ]
+        vec![s11_915, s11_2440, s21_worst, eff_min, floor_min, range_min]
     }
 
     fn eval_conservation_audits(
@@ -1868,7 +1882,8 @@ pub fn parse_touchstone_vna(text: &str) -> Result<Vec<VnaSamplePoint>, String> {
             .split_whitespace()
             .map(|tok| tok.parse::<f64>())
             .collect();
-        let vals = nums.map_err(|e| format!("Touchstone line {}: invalid number ({e})", line_idx + 1))?;
+        let vals =
+            nums.map_err(|e| format!("Touchstone line {}: invalid number ({e})", line_idx + 1))?;
         if vals.len() < 3 {
             continue;
         }
@@ -1983,7 +1998,12 @@ pub fn interpolate_vna_trace(points: &[VnaSamplePoint], freq_ghz: f64) -> Option
     let smith_x = (2.0 * g_im) / den;
     Some(VnaSamplePoint {
         freq_ghz,
-        band: if freq_ghz < 1.5 { "low_900" } else { "high_2400" }.to_string(),
+        band: if freq_ghz < 1.5 {
+            "low_900"
+        } else {
+            "high_2400"
+        }
+        .to_string(),
         z_real_ohm: smith_r * Z0_OHM,
         z_imag_ohm: smith_x * Z0_OHM,
         smith_r,
@@ -2093,8 +2113,16 @@ fn compare_band(
         vswr_meas,
         z_sim_ohm: [sim_pt.z_real_ohm, sim_pt.z_imag_ohm],
         z_meas_ohm: z_meas,
-        rms_s11_err_db: if n > 0 { (sum_s11_sq / n as f64).sqrt() } else { 0.0 },
-        rms_gamma_err: if n > 0 { (sum_gamma_sq / n as f64).sqrt() } else { 0.0 },
+        rms_s11_err_db: if n > 0 {
+            (sum_s11_sq / n as f64).sqrt()
+        } else {
+            0.0
+        },
+        rms_gamma_err: if n > 0 {
+            (sum_gamma_sq / n as f64).sqrt()
+        } else {
+            0.0
+        },
     }
 }
 
@@ -2336,11 +2364,13 @@ mod tests {
         // the reference report's own resonances. (Self-anchor is not an identity map: the anchor
         // re-synthesises the L-network, so it is checked via resonance extraction, not RMS = 0.)
         assert!(
-            (anchor.meas_resonant_low_ghz - reference_report.low_band_summary.resonant_freq_ghz).abs()
+            (anchor.meas_resonant_low_ghz - reference_report.low_band_summary.resonant_freq_ghz)
+                .abs()
                 < 1e-6
         );
         assert!(
-            (anchor.meas_resonant_high_ghz - reference_report.high_band_summary.resonant_freq_ghz).abs()
+            (anchor.meas_resonant_high_ghz - reference_report.high_band_summary.resonant_freq_ghz)
+                .abs()
                 < 1e-6
         );
     }

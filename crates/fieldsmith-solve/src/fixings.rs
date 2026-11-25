@@ -407,7 +407,8 @@ impl CoupledEngineeringSystem for FastenerFixingSystem {
             let sig_hoop = params.hoop_per_q * q_th;
             let sig_1 = 1.15 * sig_hoop + params.bending_per_q * q_th + 0.08 * (fb / core_area_mm2);
             let eps_cr = params.creep_per_mpa * sig_hoop;
-            let h_w = params.dv_ratio * (sig_1.max(0.0) / params.weibull_sigma0).powf(params.weibull_m);
+            let h_w =
+                params.dv_ratio * (sig_1.max(0.0) / params.weibull_sigma0).powf(params.weibull_m);
             w[Self::dof_index(i, 0)] = fb;
             w[Self::dof_index(i, 1)] = q_th;
             w[Self::dof_index(i, 2)] = sig_hoop;
@@ -579,7 +580,9 @@ impl CoupledEngineeringSystem for FastenerFixingSystem {
                 tolerance: 0.05,
             },
             ConservationAudit {
-                name: "Inclined-Plane Sliding-Surface Torque Work Balance (Motosh + Thread-Forming)".into(),
+                name:
+                    "Inclined-Plane Sliding-Surface Torque Work Balance (Motosh + Thread-Forming)"
+                        .into(),
                 inflow: params.t_inst_nm,
                 outflow: t_useful_plus_friction,
                 source_or_sink: 0.0,
@@ -680,11 +683,7 @@ fn unpack_params(design_p: &[f64], epistemic_theta: &[f64]) -> UnpackedFastenerP
     let d_nom = design_p.get(1).copied().unwrap_or(4.0).max(1.6);
     let pitch = design_p.get(2).copied().unwrap_or(0.70).max(0.25);
     let l_eng = design_p.get(3).copied().unwrap_or(8.0).max(2.0);
-    let boss_od = design_p
-        .get(4)
-        .copied()
-        .unwrap_or(10.0)
-        .max(d_nom * 1.35);
+    let boss_od = design_p.get(4).copied().unwrap_or(10.0).max(d_nom * 1.35);
     let e_sub_gpa = design_p.get(5).copied().unwrap_or(1.65).max(0.5);
     let vib_g = design_p.get(6).copied().unwrap_or(12.0).max(0.1);
     let delta_t = design_p.get(7).copied().unwrap_or(-20.0);
@@ -713,7 +712,12 @@ fn unpack_params(design_p: &[f64], epistemic_theta: &[f64]) -> UnpackedFastenerP
     // Self-tapping thread-forming torque scales with substrate modulus/yield:
     let sub_yield_est = (e_sub_gpa * 26.0).clamp(35.0, 420.0);
     let t_form_nm = if e_sub_gpa < 10.0 {
-        (0.085 * (0.42 * sub_yield_est) * (0.18 * d_nom) * d_nom * l_eng * (pitch / d_nom).sqrt()
+        (0.085
+            * (0.42 * sub_yield_est)
+            * (0.18 * d_nom)
+            * d_nom
+            * l_eng
+            * (pitch / d_nom).sqrt()
             * 1.0e-3)
             .clamp(0.03, 0.45 * t_inst_nm)
     } else {
@@ -746,7 +750,8 @@ fn unpack_params(design_p: &[f64], epistemic_theta: &[f64]) -> UnpackedFastenerP
     let t_min_nm = f_install_min * motosh_arm_mm * 1.0e-3 + t_form_nm;
 
     // Sopwith / Maduschka hyperbolic thread load concentration decay constant λ (1/mm):
-    let lambda_sopwith = (0.28 / d_nom + 0.015 * (110.0 / e_sub_gpa.max(1.0)).sqrt()).clamp(0.12, 0.65);
+    let lambda_sopwith =
+        (0.28 / d_nom + 0.015 * (110.0 / e_sub_gpa.max(1.0)).sqrt()).clamp(0.12, 0.65);
 
     let r_i = 0.5 * d_nom;
     let r_o = 0.5 * boss_od;

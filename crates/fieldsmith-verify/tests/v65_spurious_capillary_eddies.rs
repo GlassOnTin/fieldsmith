@@ -39,28 +39,44 @@ fn v65_report() {
     r.check(Check::absolute(
         "Voxel CSF non-convergent O(1) geometry error (p < 0.5)",
         1.0,
-        if voxel.measured_convergence_order < 0.5 { 1.0 } else { 0.0 },
+        if voxel.measured_convergence_order < 0.5 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Kernel CSF 1st-order convergence (0.5 ≤ p ≤ 1.5)",
         1.0,
-        if (0.5..=1.5).contains(&kernel.measured_convergence_order) { 1.0 } else { 0.0 },
+        if (0.5..=1.5).contains(&kernel.measured_convergence_order) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Parabolic Monge MLS 2nd-order convergence (1.5 ≤ p ≤ 2.5)",
         1.0,
-        if (1.5..=2.5).contains(&parabolic.measured_convergence_order) { 1.0 } else { 0.0 },
+        if (1.5..=2.5).contains(&parabolic.measured_convergence_order) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Height-Function VOF 2nd-order convergence (1.5 ≤ p ≤ 2.5)",
         1.0,
-        if (1.5..=2.5).contains(&hf.measured_convergence_order) { 1.0 } else { 0.0 },
+        if (1.5..=2.5).contains(&hf.measured_convergence_order) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -85,21 +101,33 @@ fn v65_report() {
     r.check(Check::absolute(
         "Height-Function VOF parasitic Ca_max ≤ 1e-4 (PASS)",
         1.0,
-        if hf.parasitic_capillary_number <= 1e-4 { 1.0 } else { 0.0 },
+        if hf.parasitic_capillary_number <= 1e-4 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Pratt Quadric MLS parasitic Ca_max ≤ 1e-7 (PASS)",
         1.0,
-        if pratt.parasitic_capillary_number <= 1e-7 { 1.0 } else { 0.0 },
+        if pratt.parasitic_capillary_number <= 1e-7 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Pratt MLS spherical-exact mean curvature bias ≤ 1e-3 %",
         1.0,
-        if pratt.mean_curvature_bias_pct <= 1e-3 { 1.0 } else { 0.0 },
+        if pratt.mean_curvature_bias_pct <= 1e-3 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -108,14 +136,22 @@ fn v65_report() {
     r.check(Check::absolute(
         "Voxel→Pratt parasitic eddy suppression ≥ 200000×",
         1.0,
-        if rep.voxel_to_pratt_suppression_ratio >= 200_000.0 { 1.0 } else { 0.0 },
+        if rep.voxel_to_pratt_suppression_ratio >= 200_000.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Parabolic→Pratt parasitic eddy suppression ≥ 1000×",
         1.0,
-        if rep.parabolic_to_pratt_suppression_ratio >= 1000.0 { 1.0 } else { 0.0 },
+        if rep.parabolic_to_pratt_suppression_ratio >= 1000.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -149,14 +185,22 @@ fn v65_report() {
     r.check(Check::absolute(
         "A25 containment membrane stress σ_vm ≥ 0.05 MPa (@assert)",
         1.0,
-        if case.solve.converged && case.max_vm_elem >= 0.05 { 1.0 } else { 0.0 },
+        if case.solve.converged && case.max_vm_elem >= 0.05 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "A25 equatorial radial expansion |u|_max ≥ 1e-7 mm (@assert)",
         1.0,
-        if case.max_displacement >= 1e-7 { 1.0 } else { 0.0 },
+        if case.max_displacement >= 1e-7 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -172,15 +216,24 @@ fn v65_report() {
              Voxel→Pratt suppression {:.3e}×, Parabolic→Pratt {:.3e}×; {} quadrupolar eddy \
              cells. The A25 .fsm validates and its containment shell solves at 25 k DOF with \
              σ_vm = {:.4} MPa and |u|_max = {:.3e} mm.",
-            voxel.parasitic_capillary_number, voxel.measured_convergence_order,
-            kernel.parasitic_capillary_number, kernel.measured_convergence_order,
-            parabolic.parasitic_capillary_number, parabolic.measured_convergence_order,
-            hf.parasitic_capillary_number, hf.measured_convergence_order,
-            pratt.parasitic_capillary_number, pratt.mean_curvature_bias_pct,
-            voxel.rms_curvature_noise_dimless, parabolic.rms_curvature_noise_dimless, pratt.rms_curvature_noise_dimless,
-            rep.voxel_to_pratt_suppression_ratio, rep.parabolic_to_pratt_suppression_ratio,
+            voxel.parasitic_capillary_number,
+            voxel.measured_convergence_order,
+            kernel.parasitic_capillary_number,
+            kernel.measured_convergence_order,
+            parabolic.parasitic_capillary_number,
+            parabolic.measured_convergence_order,
+            hf.parasitic_capillary_number,
+            hf.measured_convergence_order,
+            pratt.parasitic_capillary_number,
+            pratt.mean_curvature_bias_pct,
+            voxel.rms_curvature_noise_dimless,
+            parabolic.rms_curvature_noise_dimless,
+            pratt.rms_curvature_noise_dimless,
+            rep.voxel_to_pratt_suppression_ratio,
+            rep.parabolic_to_pratt_suppression_ratio,
             voxel.eddy_vortex_cell_count,
-            case.max_vm_elem, case.max_displacement,
+            case.max_vm_elem,
+            case.max_displacement,
         ),
     );
     r.section(

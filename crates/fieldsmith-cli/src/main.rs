@@ -596,6 +596,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 print_material_table(&a.cases);
                 print_hertz_table(&a.cases);
                 print_system_summary(&a.system, true);
+                print_channel_summary(&a.channel, true);
                 print_machine_summary(&a.machine);
                 if let Some(hdr) = raw_header.as_ref() {
                     print_literate_verification(&doc, hdr, &a, None, verify)?;
@@ -657,6 +658,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     }
                 }
                 print_system_summary(&a.system, false);
+                print_channel_summary(&a.channel, false);
             }
             Ok(())
         }
@@ -671,7 +673,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 spec.gcode_text = None;
             }
             let r = fieldsmith_core::machine_bridge::solve_machine(&spec)?;
-            println!("Machine Twin: {} ({}×{} compliance grid)", spec.preset, r.compliance_map.nx, r.compliance_map.ny);
+            println!(
+                "Machine Twin: {} ({}×{} compliance grid)",
+                spec.preset, r.compliance_map.nx, r.compliance_map.ny
+            );
             println!(
                 "  tool-point compliance: {:.3}–{:.3} µm/N (center weakest)",
                 r.compliance_map.min, r.compliance_map.max
@@ -1174,7 +1179,11 @@ fn print_hertz_table(cases: &[CaseResult]) {
                 h.target_yield_mpa,
                 h.yield_sf,
                 h.brinell_sf,
-                if h.brinells { "BRINELLS (p0_wedge > σ_y)" } else { "ELASTIC" }
+                if h.brinells {
+                    "BRINELLS (p0_wedge > σ_y)"
+                } else {
+                    "ELASTIC"
+                }
             );
         }
     }
@@ -1280,6 +1289,100 @@ fn print_machine_summary(machine: &Option<fieldsmith_core::machine_bridge::Compe
         if r.engagement.bidirectional_nod_risk { "YES" } else { "no" }
     );
     println!("- diagnostic: {}", r.engagement.mitigation_summary);
+}
+
+fn print_channel_summary(
+    channel: &Option<fieldsmith_core::channel::CoupledChannelResult>,
+    report: bool,
+) {
+    let Some(ch) = channel.as_ref() else {
+        return;
+    };
+    let rep = &ch.profile;
+    if report {
+        println!(
+            "\n## coupled 1d↔3d channel ({}-axis, `{}`, region `{}`, {} stations)\n",
+            rep.axis.as_str(),
+            rep.passage_mode.as_str(),
+            ch.region,
+            rep.stations.len()
+        );
+        println!(
+            "- status: {} in {} iter(s) (max ΔT_wall {:.4} °C vs tol {:.3} °C; compliance feedback: {})",
+            if ch.converged { "CONVERGED" } else { "UNCONVERGED" },
+            ch.iterations,
+            ch.final_wall_residual_c,
+            ch.tol_c,
+            if ch.compliance_feedback {
+                format!("active, max |δ_n| {:.2} µm", ch.max_clearance_change_um)
+            } else {
+                "off".to_string()
+            }
+        );
+        println!(
+            "- energy closure: Q_1D {:.2} W vs Q_3D {:.2} W (|ΔQ|/Q = {:.3}%); T_b,out {:.2} °C, T_wall {:.2}..{:.2} °C, Δp {:.3} kPa (mean ⌀_h {:.2} mm)",
+            ch.q_1d_w,
+            ch.q_3d_w,
+            100.0 * ch.energy_balance_rel_err,
+            rep.outlet_temp_c,
+            rep.stations
+                .iter()
+                .map(|s| s.wall_temp_c)
+                .fold(f64::INFINITY, f64::min),
+            ch.converged_wall_max_c,
+            rep.viscous_pressure_drop_mpa * 1e3,
+            rep.mean_hydraulic_diameter_mm
+        );
+        if let (Some(rho), Some(perm), Some(awet)) = (
+            rep.mean_fill_rho,
+            rep.mean_permeability_mm2,
+            rep.mean_wetted_area_per_mm,
+        ) {
+            println!(
+                "- porous TPMS core: mean ρ_fill {:.3} (φ {:.3}), K {:.5} mm², a_wet {:.4} 1/mm, A_core {:.1}..{:.1} mm²",
+                rho,
+                1.0 - rho,
+                perm,
+                awet,
+                rep.min_area_mm2,
+                rep.max_area_mm2
+            );
+        }
+        if !ch.residual_history.is_empty() {
+            println!(
+                "\n| iter | max |ΔT_wall| (°C) | RMS ΔT_wall (°C) | Aitken ω | Q_1D (W) | Q_3D (W) | T_b,out (°C) | Δp (kPa) |"
+            );
+            println!("| --: | --: | --: | --: | --: | --: | --: | --: |");
+            for it in &ch.residual_history {
+                println!(
+                    "| {} | {:.4} | {:.4} | {:.3} | {:.2} | {:.2} | {:.2} | {:.3} |",
+                    it.iter,
+                    it.max_wall_delta_c,
+                    it.rms_wall_delta_c,
+                    it.aitken_omega,
+                    it.q_1d_w,
+                    it.q_3d_w,
+                    it.outlet_temp_c,
+                    it.pressure_drop_kpa
+                );
+            }
+        }
+    } else {
+        println!(
+            "channel ({}-axis {}, `{}`): {} in {} iters (ΔT_w {:.4} °C), Q_1D {:.1} W vs Q_3D {:.1} W ({:.2}%), Δp {:.3} kPa, T_out {:.2} °C",
+            rep.axis.as_str(),
+            rep.passage_mode.as_str(),
+            ch.region,
+            if ch.converged { "converged" } else { "one-shot" },
+            ch.iterations,
+            ch.final_wall_residual_c,
+            ch.q_1d_w,
+            ch.q_3d_w,
+            100.0 * ch.energy_balance_rel_err,
+            rep.viscous_pressure_drop_mpa * 1e3,
+            rep.outlet_temp_c
+        );
+    }
 }
 
 fn print_literate_verification(
@@ -1523,6 +1626,7 @@ fn solve_graded(
             );
         }
         print_system_summary(&a.system, true);
+        print_channel_summary(&a.channel, true);
         if let Some(hdr) = raw_header {
             print_literate_verification(doc, hdr, &a, Some(&g), verify)?;
         } else if !doc.asserts.is_empty() {
@@ -1583,6 +1687,7 @@ fn solve_graded(
             );
         }
         print_system_summary(&a.system, false);
+        print_channel_summary(&a.channel, false);
         println!(
             "grade {:.0} ms, graded re-solve {:.0} ms",
             g.fill_ms, g.solve_ms

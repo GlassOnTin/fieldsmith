@@ -17,12 +17,12 @@
 //! - the sparse recovery route leaves no debug artefact behind (the direct sparse
 //!   solve shipped with a dump of the whole S matrix to /tmp on every call).
 
+use fenics_element::FiniteElement;
 use fieldsmith_solve::ortho::CubicMaterial;
 use fieldsmith_solve::{
     compliance, solve, upper_compliance, Material, P2Mesh, Problem, SolverOptions,
 };
 use fieldsmith_verify::{Check, Report};
-use fenics_element::FiniteElement;
 use std::collections::HashMap;
 
 fn diff(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -234,8 +234,8 @@ fn v43_cubic_upper_bound() {
     let c_true = c * c * s11 * volume;
 
     // The upper end on the same problem.
-    let ub = upper_compliance(&problem, &classify(box_len, [c, 0.0, 0.0]))
-        .expect("cubic upper bound");
+    let ub =
+        upper_compliance(&problem, &classify(box_len, [c, 0.0, 0.0])).expect("cubic upper bound");
 
     // The isotropic route on the same fixture, for the limit's roundoff agreement.
     let iso_problem = Problem {

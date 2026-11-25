@@ -165,11 +165,7 @@ fn v46_layer_peel() {
         let doc = fsm::parse(&src).expect("parse bar doc");
         let a = analyse(&doc, Resolution::Size(5.0), now).expect("solve 3D bar");
         let c = &a.cases[0];
-        let min_elem = c
-            .peel_elem
-            .iter()
-            .copied()
-            .fold(f64::INFINITY, f64::min);
+        let min_elem = c.peel_elem.iter().copied().fold(f64::INFINITY, f64::min);
         let max_elem = c.max_layer_peel;
         fe_rows.push((
             theta_deg,

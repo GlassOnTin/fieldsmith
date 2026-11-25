@@ -198,12 +198,7 @@ fn stress_basis_local(r: &[[f64; 3]; 3], a: usize) -> [f64; 6] {
         }
     }
     [
-        loc[0][0],
-        loc[1][1],
-        loc[2][2],
-        loc[0][1],
-        loc[0][2],
-        loc[1][2],
+        loc[0][0], loc[1][1], loc[2][2], loc[0][1], loc[0][2], loc[1][2],
     ]
 }
 

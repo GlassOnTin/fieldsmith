@@ -136,8 +136,7 @@ pub fn compile_node(doc: &Document, node: &Node) -> Expr {
             minor: *minor,
         }),
         NodeKind::Extrude { profile, height } => {
-            if profile.len() < 3
-                && !(profile.len() == 2 && profile.iter().any(|v| v.bulge != 0.0))
+            if profile.len() < 3 && !(profile.len() == 2 && profile.iter().any(|v| v.bulge != 0.0))
             {
                 Expr::Empty
             } else {
@@ -160,8 +159,7 @@ pub fn compile_node(doc: &Document, node: &Node) -> Expr {
             }
         }
         NodeKind::Revolve { profile, angle } => {
-            if profile.len() < 3
-                && !(profile.len() == 2 && profile.iter().any(|v| v.bulge != 0.0))
+            if profile.len() < 3 && !(profile.len() == 2 && profile.iter().any(|v| v.bulge != 0.0))
             {
                 Expr::Empty
             } else {

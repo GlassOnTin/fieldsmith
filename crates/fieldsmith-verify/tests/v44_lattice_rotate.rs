@@ -50,7 +50,12 @@ const MEASURED: [(&str, Family, FillMode, f64); 5] = [
         2.069422,
     ),
     ("diamond sheet", Family::Diamond, FillMode::Sheet, 0.8127922),
-    ("gyroid network", Family::Gyroid, FillMode::Network, 1.567271),
+    (
+        "gyroid network",
+        Family::Gyroid,
+        FillMode::Network,
+        1.567271,
+    ),
     (
         "diamond network",
         Family::Diamond,
@@ -383,7 +388,12 @@ fn v44_lattice_rotate() {
     let base_cubic = CubicMaterial::new(200.0, 100.0, 30.0);
     let rot_cubic = base_cubic.with_rot(r_z45);
     let (s11, s12, s44) = compliance_entries(&base_cubic);
-    let s_110 = inv_modulus(s11, s12, s44, [1.0 / 2.0f64.sqrt(), 1.0 / 2.0f64.sqrt(), 0.0]);
+    let s_110 = inv_modulus(
+        s11,
+        s12,
+        s44,
+        [1.0 / 2.0f64.sqrt(), 1.0 / 2.0f64.sqrt(), 0.0],
+    );
     let (young, nu, c_trac) = (100.0, 0.3, 0.1);
     let box_len = 40.0;
     let bar_mesh = box_mesh([4, 1, 1], [10.0, 10.0, 10.0]);

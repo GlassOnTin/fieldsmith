@@ -35,7 +35,9 @@ fn clock() -> f64 {
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 unsafe fn trim_heap() {
-    extern "C" { fn malloc_trim(pad: usize) -> i32; }
+    extern "C" {
+        fn malloc_trim(pad: usize) -> i32;
+    }
     malloc_trim(0);
 }
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
@@ -45,7 +47,13 @@ fn rss_hwm_mib() -> f64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     for line in s.lines() {
         if let Some(v) = line.strip_prefix("VmHWM:") {
-            return v.trim().trim_end_matches(" kB").trim().parse::<f64>().unwrap_or(0.0) / 1024.0;
+            return v
+                .trim()
+                .trim_end_matches(" kB")
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                / 1024.0;
         }
     }
     0.0
@@ -60,9 +68,12 @@ const EXOKEY_H10_VM_MPA: f64 = 308.5114; // handling_10N_middle_distal sigma_vm_
 const EXOKEY_TAB_FLAT_MPA: f64 = 43.6765; // option_b sigma_flatwise_10N (Kt_slot 1.65)
 const EXOKEY_TAB_EDGE_MPA: f64 = 6.1412; // option_b sigma_edgewise_10N
 
-const FSM_PRELOAD: &str = include_str!("fixtures/exokey_fr4_doc4p2/fr4_1a_nut_plate_m3_preload_14mm.fsm");
-const FSM_SANDWICH: &str = include_str!("fixtures/exokey_fr4_doc4p2/fr4_2b_bolted_sandwich_14mm_loads.fsm");
-const FSM_TAB: &str = include_str!("fixtures/exokey_fr4_doc4p2/fr4_3_option_b_terminal_tower_tab.fsm");
+const FSM_PRELOAD: &str =
+    include_str!("fixtures/exokey_fr4_doc4p2/fr4_1a_nut_plate_m3_preload_14mm.fsm");
+const FSM_SANDWICH: &str =
+    include_str!("fixtures/exokey_fr4_doc4p2/fr4_2b_bolted_sandwich_14mm_loads.fsm");
+const FSM_TAB: &str =
+    include_str!("fixtures/exokey_fr4_doc4p2/fr4_3_option_b_terminal_tower_tab.fsm");
 
 type Win = (&'static str, [f64; 3], [f64; 3]);
 
@@ -71,7 +82,9 @@ fn centroid(a: &Analysis, e: usize) -> [f64; 3] {
     for (i, &v) in a.mesh.tets[e].iter().enumerate() {
         let w = if i < 4 { -0.125 } else { 0.25 };
         let node = a.mesh.nodes[v as usize];
-        for (j, cj) in c.iter_mut().enumerate() { *cj += node[j] * w; }
+        for (j, cj) in c.iter_mut().enumerate() {
+            *cj += node[j] * w;
+        }
     }
     c
 }
@@ -85,10 +98,22 @@ fn is_g10(a: &Analysis, e: usize) -> bool {
 fn g10_peak_box(a: &Analysis, vm: &[f64], lo: [f64; 3], hi: [f64; 3]) -> (f64, [f64; 3]) {
     let mut best = (0.0f64, [0.0f64; 3]);
     for (e, &v) in vm.iter().enumerate() {
-        if !is_g10(a, e) { continue; }
+        if !is_g10(a, e) {
+            continue;
+        }
         let c = centroid(a, e);
-        if c[0] < lo[0] || c[0] > hi[0] || c[1] < lo[1] || c[1] > hi[1] || c[2] < lo[2] || c[2] > hi[2] { continue; }
-        if v > best.0 { best = (v, c); }
+        if c[0] < lo[0]
+            || c[0] > hi[0]
+            || c[1] < lo[1]
+            || c[1] > hi[1]
+            || c[2] < lo[2]
+            || c[2] > hi[2]
+        {
+            continue;
+        }
+        if v > best.0 {
+            best = (v, c);
+        }
     }
     best
 }
@@ -112,15 +137,31 @@ const ALL: ([f64; 3], [f64; 3]) = ([-1e9, -1e9, -1e9], [1e9, 1e9, 1e9]);
 fn solve(src: &str, h: f64, windows: &[Win]) -> ModelRun {
     let doc = fieldsmith_doc::fsm::parse(src).expect("parse fsm");
     let a = analyse(&doc, Resolution::Size(h), clock).expect("analyse");
-    let cases = a.cases.iter().map(|c| {
-        let global = g10_peak_box(&a, &c.vm_elem, ALL.0, ALL.1);
-        let windows = windows.iter().map(|(name, lo, hi)| {
-            let (vm, at) = g10_peak_box(&a, &c.vm_elem, *lo, *hi);
-            (name.to_string(), vm, at)
-        }).collect();
-        CaseOut { name: c.name.clone(), global, windows }
-    }).collect();
-    let run = ModelRun { h, tets: a.mesh.tets.len(), dofs: a.cases[0].u.len(), cases };
+    let cases = a
+        .cases
+        .iter()
+        .map(|c| {
+            let global = g10_peak_box(&a, &c.vm_elem, ALL.0, ALL.1);
+            let windows = windows
+                .iter()
+                .map(|(name, lo, hi)| {
+                    let (vm, at) = g10_peak_box(&a, &c.vm_elem, *lo, *hi);
+                    (name.to_string(), vm, at)
+                })
+                .collect();
+            CaseOut {
+                name: c.name.clone(),
+                global,
+                windows,
+            }
+        })
+        .collect();
+    let run = ModelRun {
+        h,
+        tets: a.mesh.tets.len(),
+        dofs: a.cases[0].u.len(),
+        cases,
+    };
     drop(a);
     drop(doc);
     unsafe { trim_heap() };
@@ -128,19 +169,29 @@ fn solve(src: &str, h: f64, windows: &[Win]) -> ModelRun {
 }
 
 fn win(run: &ModelRun, case: usize, name: &str) -> (f64, [f64; 3]) {
-    run.cases[case].windows.iter().find(|(n, _, _)| n == name)
-        .map(|(_, vm, at)| (*vm, *at)).unwrap_or((0.0, [0.0; 3]))
+    run.cases[case]
+        .windows
+        .iter()
+        .find(|(n, _, _)| n == name)
+        .map(|(_, vm, at)| (*vm, *at))
+        .unwrap_or((0.0, [0.0; 3]))
 }
 
 fn ladder_table(rungs: &[ModelRun]) -> String {
     let mut s = String::from("| h (mm) | Tets | DOFs |");
-    for c in &rungs[0].cases { s.push_str(&format!(" {} G10 peak vm (MPa) |", c.name)); }
+    for c in &rungs[0].cases {
+        s.push_str(&format!(" {} G10 peak vm (MPa) |", c.name));
+    }
     s.push_str("\n| --: | --: | --: |");
-    for _ in &rungs[0].cases { s.push_str(" --: |"); }
+    for _ in &rungs[0].cases {
+        s.push_str(" --: |");
+    }
     s.push('\n');
     for r in rungs {
         s.push_str(&format!("| {} | {} | {} |", r.h, r.tets, r.dofs));
-        for c in &r.cases { s.push_str(&format!(" {:.3} |", c.global.0)); }
+        for c in &r.cases {
+            s.push_str(&format!(" {:.3} |", c.global.0));
+        }
         s.push('\n');
     }
     s
@@ -155,30 +206,48 @@ fn v77_report() {
     );
 
     // ---- R1: nut-plate M3 preload (184.9 N, 14 mm pitch) --------------------------------------
-    let preload = solve(FSM_PRELOAD, 0.3, &[
-        ("m3_hub", [-3.0, -5.0, -0.5], [3.0, 5.0, 2.5]),
-        ("socket_dist", [5.0, -5.0, -0.5], [9.0, 5.0, 2.5]),
-        ("socket_prox", [-9.0, -5.0, -0.5], [-5.0, 5.0, 2.5]),
-    ]);
+    let preload = solve(
+        FSM_PRELOAD,
+        0.3,
+        &[
+            ("m3_hub", [-3.0, -5.0, -0.5], [3.0, 5.0, 2.5]),
+            ("socket_dist", [5.0, -5.0, -0.5], [9.0, 5.0, 2.5]),
+            ("socket_prox", [-9.0, -5.0, -0.5], [-5.0, 5.0, 2.5]),
+        ],
+    );
     let (pre_peak, pre_at) = preload.cases[0].global;
     let (pre_hub, _) = win(&preload, 0, "m3_hub");
     let (pre_sock, _) = win(&preload, 0, "socket_prox");
     let pre_sf = FLEX_ULT_MPA / pre_peak;
     r.check(Check::absolute(
         "R1 preload: G10 peak flexural SF >= 2 (adequate clamp-tightening margin)",
-        1.0, if pre_sf >= 2.0 { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if pre_sf >= 2.0 { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R1 preload: hub/pocket bending below exokey 172.5 MPa allowable (beam conservative)",
-        1.0, if pre_hub < EXOKEY_PRELOAD_ALLOW_MPA { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if pre_hub < EXOKEY_PRELOAD_ALLOW_MPA {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- R3: coupled sandwich under handling loads (snag 2N / bash 3N / slip / 10N bound) ------
     let sand_coarse = solve(FSM_SANDWICH, 0.5, &[]);
-    let sand_fine = solve(FSM_SANDWICH, 0.35, &[
-        ("m3_hub", [-3.0, -5.0, -4.0], [3.0, 5.0, 4.0]),
-        ("socket_dist", [5.0, -5.0, -4.0], [9.0, 5.0, 4.0]),
-    ]);
+    let sand_fine = solve(
+        FSM_SANDWICH,
+        0.35,
+        &[
+            ("m3_hub", [-3.0, -5.0, -4.0], [3.0, 5.0, 4.0]),
+            ("socket_dist", [5.0, -5.0, -4.0], [9.0, 5.0, 4.0]),
+        ],
+    );
     // case order: 0 snag, 1 bash, 2 slip, 3 h10
     let snag_fine = sand_fine.cases[0].global.0;
     let bash_fine = sand_fine.cases[1].global.0;
@@ -188,19 +257,39 @@ fn v77_report() {
     let h10_sf = FLEX_ULT_MPA / h10_fine;
     r.check(Check::absolute(
         "R3 sandwich: mesh convergence upward (fine 10N G10 peak >= coarse)",
-        1.0, if h10_fine >= h10_coarse { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if h10_fine >= h10_coarse { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R3 sandwich: 10N continuum G10 peak below exokey notched 308.5 MPa (beam conservative)",
-        1.0, if h10_fine < EXOKEY_H10_VM_MPA { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if h10_fine < EXOKEY_H10_VM_MPA {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R3 sandwich: 10N continuum flexural SF >= 2 (adequate handling margin)",
-        1.0, if h10_sf >= 2.0 { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if h10_sf >= 2.0 { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R3 sandwich: snag + bash continuum below exokey notched (beam conservative)",
-        1.0, if snag_fine < EXOKEY_SNAG_VM_MPA && bash_fine < EXOKEY_BASH_VM_MPA { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if snag_fine < EXOKEY_SNAG_VM_MPA && bash_fine < EXOKEY_BASH_VM_MPA {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- R4: option-B terminal tower tab, 3.40 mm side rails (10N flatwise / edgewise) ---------
@@ -216,15 +305,28 @@ fn v77_report() {
     let rail_flat_sf = FLEX_ULT_MPA / rail_flat;
     r.check(Check::relative(
         "R4 tab: 3.40 mm rail flatwise stress mesh-converged (fine vs coarse within 5%)",
-        rail_flat_coarse, rail_flat, "MPa", 0.05,
+        rail_flat_coarse,
+        rail_flat,
+        "MPa",
+        0.05,
     ));
     r.check(Check::absolute(
         "R4 tab: rail flatwise continuum below exokey 43.68 MPa (beam conservative)",
-        1.0, if rail_flat < EXOKEY_TAB_FLAT_MPA { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if rail_flat < EXOKEY_TAB_FLAT_MPA {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R4 tab: rail flatwise flexural SF >= 2 (adequate)",
-        1.0, if rail_flat_sf >= 2.0 { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if rail_flat_sf >= 2.0 { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "R4 tab: rail edgewise flexural SF >= 2 (adequate despite modest non-conservative divergence)",
@@ -232,7 +334,10 @@ fn v77_report() {
     ));
     r.check(Check::absolute(
         "R4 tab: stud-pocket peak exceeds rail stress (continuum names the critical location)",
-        1.0, if pocket_flat > rail_flat { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if pocket_flat > rail_flat { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
 
     let hwm = rss_hwm_mib();
@@ -273,7 +378,10 @@ fn v77_report() {
             pre_hub, pre_sock, FLEX_ULT_MPA / pre_sock,
         ),
     );
-    r.section("R3 — coupled sandwich mesh-convergence ladder (G10 peak vm)", ladder_table(&[sand_coarse, sand_fine]));
+    r.section(
+        "R3 — coupled sandwich mesh-convergence ladder (G10 peak vm)",
+        ladder_table(&[sand_coarse, sand_fine]),
+    );
     r.section(
         "R3 — sandwich agreement/divergence vs exokey",
         format!(
@@ -292,7 +400,10 @@ fn v77_report() {
             h10_coarse, h10_fine, h10_sf,
         ),
     );
-    r.section("R4 — option-B tab mesh-convergence ladder (G10 peak vm)", ladder_table(&[tab_coarse, tab_fine]));
+    r.section(
+        "R4 — option-B tab mesh-convergence ladder (G10 peak vm)",
+        ladder_table(&[tab_coarse, tab_fine]),
+    );
     r.section(
         "R4 — 3.40 mm tower-slot rails and stud pocket",
         format!(

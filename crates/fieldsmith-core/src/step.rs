@@ -232,17 +232,18 @@ fn transform_part(part: &StepPart, m: [[f64; 4]; 4], name_override: Option<Strin
 /// - When `rep_1` is the parent representation (SolidWorks / SpaceClaim convention), `item_1` is the
 ///   target placement in the parent and `item_2` is the local origin in the child, so child-to-parent
 ///   maps `to -> from`.
-fn is_rep1_parent(
-    model: &StepModel,
-    nauo_key: EntityKey,
-    parent_def_key: EntityKey,
-) -> bool {
+fn is_rep1_parent(model: &StepModel, nauo_key: EntityKey, parent_def_key: EntityKey) -> bool {
     use step_io::generated::model::{
         CharacterizedDefinitionRef, ProductDefinitionShapeRef, RepresentedDefinitionRef,
         ShapeRepresentationRelationshipRef, UnitPart,
     };
     let mut parent_reps: HashSet<EntityKey> = HashSet::new();
-    for (pds_idx, pds) in model.product_definition_shape_arena.items.iter().enumerate() {
+    for (pds_idx, pds) in model
+        .product_definition_shape_arena
+        .items
+        .iter()
+        .enumerate()
+    {
         let matches_parent = match &pds.definition {
             CharacterizedDefinitionRef::ProductDefinition(id) => {
                 EntityKey::ProductDefinition(*id) == parent_def_key
@@ -267,7 +268,12 @@ fn is_rep1_parent(
     if parent_reps.is_empty() {
         return false;
     }
-    for (pds_idx, pds) in model.product_definition_shape_arena.items.iter().enumerate() {
+    for (pds_idx, pds) in model
+        .product_definition_shape_arena
+        .items
+        .iter()
+        .enumerate()
+    {
         let is_nauo = matches!(
             &pds.definition,
             CharacterizedDefinitionRef::NextAssemblyUsageOccurrence(id)
@@ -355,8 +361,9 @@ fn place_assembly_occurrences(
                     tf.to.origin[1] * to_mm,
                     tf.to.origin[2] * to_mm,
                 ];
-                tf.matrix()
-                    .ok_or_else(|| "STEP assembly occurrence has a degenerate placement frame".to_owned())?
+                tf.matrix().ok_or_else(|| {
+                    "STEP assembly occurrence has a degenerate placement frame".to_owned()
+                })?
             } else {
                 IDENTITY_M4
             };

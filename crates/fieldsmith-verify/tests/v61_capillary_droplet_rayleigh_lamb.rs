@@ -25,7 +25,11 @@ fn v61_report() {
     r.check(Check::absolute(
         "Regime III capillary_mls_sph auto-selected (Bo = 0, We < 1)",
         1.0,
-        if rep.primary_regime_code == "capillary_mls_sph" { 1.0 } else { 0.0 },
+        if rep.primary_regime_code == "capillary_mls_sph" {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -89,14 +93,22 @@ fn v61_report() {
     r.check(Check::absolute(
         "Capillary containment shell hoop stress σ_vm ≥ 0.5 MPa (@assert)",
         1.0,
-        if case.solve.converged && case.max_von_mises >= 0.5 { 1.0 } else { 0.0 },
+        if case.solve.converged && case.max_von_mises >= 0.5 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Capillary containment shell displacement |u|_max ≥ 1e-6 mm (@assert)",
         1.0,
-        if case.max_displacement >= 1e-6 { 1.0 } else { 0.0 },
+        if case.max_displacement >= 1e-6 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -113,11 +125,18 @@ fn v61_report() {
              the 3D P2 pipeline at 12 k DOF with σ_vm = {:.4} MPa and |u|_max = {:.3e} mm, \
              meeting both literate @assert contracts.",
             rep.primary_regime_code,
-            rep.sph_mean_curvature_inv_mm, rep.exact_curvature_inv_mm, rep.curvature_rel_error_pct,
-            rep.sph_laplace_pressure_pa, rep.exact_laplace_pressure_pa, rep.laplace_pressure_rel_error_pct,
-            rep.sph_rayleigh_period_ms, rep.exact_rayleigh_period_ms, rep.rayleigh_period_rel_error_pct,
+            rep.sph_mean_curvature_inv_mm,
+            rep.exact_curvature_inv_mm,
+            rep.curvature_rel_error_pct,
+            rep.sph_laplace_pressure_pa,
+            rep.exact_laplace_pressure_pa,
+            rep.laplace_pressure_rel_error_pct,
+            rep.sph_rayleigh_period_ms,
+            rep.exact_rayleigh_period_ms,
+            rep.rayleigh_period_rel_error_pct,
             rep.pairwise_momentum_drift_ns,
-            case.max_von_mises, case.max_displacement,
+            case.max_von_mises,
+            case.max_displacement,
         ),
     );
     r.section(

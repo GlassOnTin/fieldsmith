@@ -1067,11 +1067,31 @@ fn spatial_robin_and_flux_reproduce_quadratic_harmonic_field_to_machine_precisio
         f.iter()
             .all(|&n| (mesh.nodes[n as usize][axis] - val).abs() < 1e-12)
     };
-    let x1_facets: Vec<[u32; 6]> = facets.iter().copied().filter(|f| face_on(f, 0, 1.0)).collect();
-    let y0_facets: Vec<[u32; 6]> = facets.iter().copied().filter(|f| face_on(f, 1, 0.0)).collect();
-    let y1_facets: Vec<[u32; 6]> = facets.iter().copied().filter(|f| face_on(f, 1, 1.0)).collect();
-    let z0_facets: Vec<[u32; 6]> = facets.iter().copied().filter(|f| face_on(f, 2, 0.0)).collect();
-    let z1_facets: Vec<[u32; 6]> = facets.iter().copied().filter(|f| face_on(f, 2, 1.0)).collect();
+    let x1_facets: Vec<[u32; 6]> = facets
+        .iter()
+        .copied()
+        .filter(|f| face_on(f, 0, 1.0))
+        .collect();
+    let y0_facets: Vec<[u32; 6]> = facets
+        .iter()
+        .copied()
+        .filter(|f| face_on(f, 1, 0.0))
+        .collect();
+    let y1_facets: Vec<[u32; 6]> = facets
+        .iter()
+        .copied()
+        .filter(|f| face_on(f, 1, 1.0))
+        .collect();
+    let z0_facets: Vec<[u32; 6]> = facets
+        .iter()
+        .copied()
+        .filter(|f| face_on(f, 2, 0.0))
+        .collect();
+    let z1_facets: Vec<[u32; 6]> = facets
+        .iter()
+        .copied()
+        .filter(|f| face_on(f, 2, 1.0))
+        .collect();
     assert_eq!(x1_facets.len(), 2);
 
     let spatial_robin = [SpatialRobinBc {
@@ -1166,7 +1186,10 @@ fn pure_spatial_robin_without_dirichlet_is_solvable_when_h_positive() {
         SolverOptions::default(),
     )
     .unwrap_err();
-    assert!(err_zero.contains("no convection band with h > 0"), "{err_zero}");
+    assert!(
+        err_zero.contains("no convection band with h > 0"),
+        "{err_zero}"
+    );
 
     let neg_robin = [SpatialRobinBc {
         facets,

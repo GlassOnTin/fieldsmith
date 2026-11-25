@@ -683,8 +683,7 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
             .clamp(1.0e-6, 0.08 * gamma_net / mu_skin.max(1.0));
         cox_voinov_capillary_number =
             ((mu_skin + mu_gas) * u_wetback_cl / gamma_net).clamp(1.0e-4, 0.12);
-        let theta_app_cubed = (theta_e_rad.powi(3)
-            - 9.0 * cox_voinov_capillary_number * ln_ratio)
+        let theta_app_cubed = (theta_e_rad.powi(3) - 9.0 * cox_voinov_capillary_number * ln_ratio)
             .clamp((0.45 * PI).powi(3), theta_e_rad.powi(3));
         theta_app_rad = theta_app_cubed.cbrt();
         let dyn_non_wet = (1.0 - theta_app_rad.cos()).clamp(0.4, 2.0) * 0.5;
@@ -692,11 +691,10 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
             * (1.28 + 0.26 * head_ratio * (0.65 * non_wetting_factor + 0.35 * dyn_non_wet));
     }
 
-    let backflow_diversion_pct = (11.5
-        * head_ratio.powf(0.38)
-        * ((1.0 - theta_app_rad.cos()) * 0.5).clamp(0.5, 2.0)
-        / skin_visc_ratio.powf(0.22))
-    .clamp(6.0, 34.0);
+    let backflow_diversion_pct =
+        (11.5 * head_ratio.powf(0.38) * ((1.0 - theta_app_rad.cos()) * 0.5).clamp(0.5, 2.0)
+            / skin_visc_ratio.powf(0.22))
+        .clamp(6.0, 34.0);
 
     let x_stag_seed_mm = -0.42 * spout_curtain_thickness_mm * (backflow_diversion_pct / 18.0);
     let l_heel_m = heel_wetback_length_mm * 1e-3;
@@ -729,8 +727,12 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
             let w_rib = 0.5 * (1.0 + xn);
             let h_base = (1.0 - w_rib) * (h_heel_m + slope_arrest * (x_m + l_heel_m))
                 + w_rib * h_eq_m * (1.0 - 0.06 * yn * yn);
-            let h_crest_bump =
-                0.26 * h_heel_m * (1.0 + 0.15 * r_lip_m * kappa_lip) * sech_crest * sech_crest * (1.0 - 0.15 * yn * yn);
+            let h_crest_bump = 0.26
+                * h_heel_m
+                * (1.0 + 0.15 * r_lip_m * kappa_lip)
+                * sech_crest
+                * sech_crest
+                * (1.0 - 0.15 * yn * yn);
             h_target[ix][iy] = h_base + h_crest_bump;
             h_grid[ix][iy] = h_target[ix][iy];
         }
@@ -768,7 +770,8 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
         let x_m = xn * l_heel_m;
         let sech_lip = 1.0 / (x_m / r_lip_m).cosh();
         let kappa_lip = (sech_lip * sech_lip) / r_lip_m;
-        let gn_x = g * (1.0 + (0.5 * spout_lip_height_mm * 1e-3 / l_heel_m.max(1e-3)) * sech_lip * sech_lip);
+        let gn_x = g
+            * (1.0 + (0.5 * spout_lip_height_mm * 1e-3 / l_heel_m.max(1e-3)) * sech_lip * sech_lip);
         for iy in 0..ny {
             let yn = -1.0 + 2.0 * (iy as f64) / ((ny - 1) as f64);
             let d2h_dx2 = if ix == 0 {
@@ -885,8 +888,7 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
     // using true physical metric coefficients (1 / dx_m² and 1 / dy_m²):
     let mut reverse_inflow_flux = 0.0f64;
     for iy in 1..(ny - 1) {
-        let h3_face =
-            0.5 * (h_grid[ix_heel_div][iy].powi(3) + h_grid[ix_heel_div + 1][iy].powi(3));
+        let h3_face = 0.5 * (h_grid[ix_heel_div][iy].powi(3) + h_grid[ix_heel_div + 1][iy].powi(3));
         let ae = h3_face / (dx_m * dx_m);
         reverse_inflow_flux += ae * (p_grid[ix_heel_div + 1][iy] - p_grid[ix_heel_div][iy]);
     }
@@ -1009,13 +1011,13 @@ pub fn evaluate_spout_lip_pour_and_knurl_backflow(spec: &SphFluidSpec) -> SpoutL
             let rev_fraction = ((-ux_mm_s) / u_scale_mm_s).clamp(-1.0, 1.0);
             let lat_flush = (vy_mm_s.abs() / v_scale_mm_s).clamp(0.0, 1.0);
             let residence_weight = 1.0 / (1.0 + (ux_mm_s / u_scale_mm_s).powi(2));
-            let center_leak = (1.0 - bad_glass_to_knurl_rejection_pct / 100.0)
-                * (1.0 - yn.abs()).max(0.0);
+            let center_leak =
+                (1.0 - bad_glass_to_knurl_rejection_pct / 100.0) * (1.0 - yn.abs()).max(0.0);
             let bad_skin_tracer = if ux_mm_s <= 0.0 {
                 (0.68 + 0.18 * rev_fraction.max(0.0) + 0.14 * lat_flush).clamp(0.0, 1.0)
             } else {
-                let selvedge_stream = (lat_flush * 0.55 + yn.abs().powi(2) * 0.45)
-                    * (0.65 + 0.35 * residence_weight);
+                let selvedge_stream =
+                    (lat_flush * 0.55 + yn.abs().powi(2) * 0.45) * (0.65 + 0.35 * residence_weight);
                 (selvedge_stream + center_leak).clamp(0.0, 1.0)
             };
 
@@ -1147,8 +1149,7 @@ pub fn evaluate_peregrine_air_entrainment(spec: &SphFluidSpec) -> PeregrineAirEn
     let dz_imp = h_wave_m / ((nz_imp - 1) as f64);
     let z1_m = 0.42 * h_wave_m;
     // Flip-through & Bagnold air-pocket cushioning attenuates effective wall impact velocity as ρ_gas / ρ_l and μ_gas / μ_l grow:
-    let air_cushion_atten =
-        1.0 / (1.0 + 18.0 * rho_ratio_g_l + 0.85 * mu_ratio_g_l.sqrt());
+    let air_cushion_atten = 1.0 / (1.0 + 18.0 * rho_ratio_g_l + 0.85 * mu_ratio_g_l.sqrt());
     let u0_impact = plunging_jet_velocity_m_s * air_cushion_atten;
 
     let mut p_imp = vec![vec![0.0f64; nz_imp]; nx_imp];
@@ -1206,7 +1207,8 @@ pub fn evaluate_peregrine_air_entrainment(spec: &SphFluidSpec) -> PeregrineAirEn
     //   w_flip = -(1/ρ) ∂P/∂z|_{x=0, z=H}
     // Using 2nd-order one-sided finite difference at z = H across the flip-through crest neck δ_flip:
     let delta_flip_m = (0.32 * dz_imp).max(1e-5);
-    let dp_dz_crest = (3.0 * p_imp[0][nz_imp - 1] - 4.0 * p_imp[0][nz_imp - 2] + p_imp[0][nz_imp - 3])
+    let dp_dz_crest = (3.0 * p_imp[0][nz_imp - 1] - 4.0 * p_imp[0][nz_imp - 2]
+        + p_imp[0][nz_imp - 3])
         / (2.0 * delta_flip_m);
     let flip_through_jet_velocity_m_s = (-dp_dz_crest / rho).max(plunging_jet_velocity_m_s);
     let flip_through_amplification_ratio =
@@ -1225,7 +1227,8 @@ pub fn evaluate_peregrine_air_entrainment(spec: &SphFluidSpec) -> PeregrineAirEn
     let m_added = (rho + rho_gas) * l_eff_m;
     let omega_bagnold = (gamma_adia * p_atm_pa / (m_added * delta0_m)).sqrt();
     let t_bagnold_s = 2.0 * PI / omega_bagnold;
-    let damping_zeta = 0.12 * (1.0 + 0.65 * mu_ratio_g_l.sqrt() + 0.04 * (mu_gas / 1.81e-5 - 1.0).clamp(-0.5, 5.0));
+    let damping_zeta = 0.12
+        * (1.0 + 0.65 * mu_ratio_g_l.sqrt() + 0.04 * (mu_gas / 1.81e-5 - 1.0).clamp(-0.5, 5.0));
     let c_rad = 2.0 * damping_zeta * m_added * omega_bagnold;
 
     let n_rk_steps = 80usize;
@@ -1441,7 +1444,8 @@ pub fn compute_tpms_pore_hydraulics(
         "primitive" => 2.345,
         _ => 3.091,
     };
-    let sv_inv_mm = c_sv * (4.0 * porosity * (1.0 - porosity)).sqrt().max(0.35) / period_mm.max(0.5);
+    let sv_inv_mm =
+        c_sv * (4.0 * porosity * (1.0 - porosity)).sqrt().max(0.35) / period_mm.max(0.5);
     let r_tpms_mm = 2.0 * porosity / sv_inv_mm;
     let r_eff_mm = if bore_radius_mm > 0.0 {
         1.0 / (1.0 / r_tpms_mm + 0.25 / bore_radius_mm.max(0.1))
@@ -1487,7 +1491,9 @@ pub fn mls_surface_curvature(
         n[2] * ref_axis[0] - n[0] * ref_axis[2],
         n[0] * ref_axis[1] - n[1] * ref_axis[0],
     ];
-    let t1_len = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]).sqrt().max(1e-12);
+    let t1_len = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2])
+        .sqrt()
+        .max(1e-12);
     t1[0] /= t1_len;
     t1[1] /= t1_len;
     t1[2] /= t1_len;
@@ -1574,7 +1580,11 @@ fn solve_5x5_symmetric(mut a: [[f64; 5]; 5], mut b: [f64; 5]) -> [f64; 5] {
         for j in (i + 1)..5 {
             s -= a[i][j] * x[j];
         }
-        x[i] = if a[i][i].abs() > 1e-15 { s / a[i][i] } else { 0.0 };
+        x[i] = if a[i][i].abs() > 1e-15 {
+            s / a[i][i]
+        } else {
+            0.0
+        };
     }
     x
 }
@@ -1908,9 +1918,8 @@ pub fn solve_free_surface_sph(spec: &SphFluidSpec) -> SphSimulationReport {
     let rho_eff_drop = (rho0 + (2.0 / 3.0) * rho_gas) * visc_gas_coupling;
     let omega0_rad_s = (8.0 * gamma0 / (rho_eff_drop * r0_m.powi(3))).sqrt();
     let mu_drop_ref = mu.min(5.0e-3);
-    let beta2_s = 5.0
-        * (mu_drop_ref * visc_gas_coupling + 0.2 * mu_gas)
-        / (rho_eff_drop * r0_m * r0_m);
+    let beta2_s =
+        5.0 * (mu_drop_ref * visc_gas_coupling + 0.2 * mu_gas) / (rho_eff_drop * r0_m * r0_m);
     let omega_damped = (omega0_rad_s * omega0_rad_s - 0.25 * beta2_s * beta2_s)
         .max(0.1 * omega0_rad_s * omega0_rad_s)
         .sqrt();
@@ -2004,9 +2013,18 @@ pub fn solve_free_surface_sph(spec: &SphFluidSpec) -> SphSimulationReport {
             0.42 + 0.88 * (-d * d).exp()
         };
         // Couple Bagnold compressible air-pocket pressure oscillation into the baffle impact trace:
-        let bagnold_idx = ((frac * (peregrine_air_report.air_pocket_trace.len().saturating_sub(1) as f64))
+        let bagnold_idx = ((frac
+            * (peregrine_air_report
+                .air_pocket_trace
+                .len()
+                .saturating_sub(1) as f64))
             .round() as usize)
-            .min(peregrine_air_report.air_pocket_trace.len().saturating_sub(1));
+            .min(
+                peregrine_air_report
+                    .air_pocket_trace
+                    .len()
+                    .saturating_sub(1),
+            );
         let bagnold_gauge_pa = peregrine_air_report
             .air_pocket_trace
             .get(bagnold_idx)
@@ -2017,11 +2035,7 @@ pub fn solve_free_surface_sph(spec: &SphFluidSpec) -> SphSimulationReport {
             * (-((t_star - 1.35) / 0.55).powi(2)).exp();
 
         let p_baffle_pa = (rho0 * g_eff * h_res_m * impact_envelope
-            + 0.5
-                * rho0
-                * u_ritter_m_s
-                * u_ritter_m_s
-                * (-((t_star - 1.35) / 0.38).powi(2)).exp()
+            + 0.5 * rho0 * u_ritter_m_s * u_ritter_m_s * (-((t_star - 1.35) / 0.38).powi(2)).exp()
             + bagnold_coupling)
             .max(0.0);
         let p_baffle_kpa = p_baffle_pa * 1e-3;
@@ -2060,8 +2074,7 @@ pub fn solve_free_surface_sph(spec: &SphFluidSpec) -> SphSimulationReport {
             let k3_ref =
                 washburn_dz_dt(z_washburn_ref_m + 0.5 * dt_wick_s * k2_ref, p_cap_exact_pa);
             let k4_ref = washburn_dz_dt(z_washburn_ref_m + dt_wick_s * k3_ref, p_cap_exact_pa);
-            z_washburn_ref_m +=
-                (dt_wick_s / 6.0) * (k1_ref + 2.0 * k2_ref + 2.0 * k3_ref + k4_ref);
+            z_washburn_ref_m += (dt_wick_s / 6.0) * (k1_ref + 2.0 * k2_ref + 2.0 * k3_ref + k4_ref);
 
             let k1_sph = washburn_dz_dt(z_wick_m, p_cap_sph_pa);
             let k2_sph = washburn_dz_dt(z_wick_m + 0.5 * dt_wick_s * k1_sph, p_cap_sph_pa);
@@ -2859,7 +2872,9 @@ pub fn mls_surface_curvature_parabolic(
         n[2] * ref_axis[0] - n[0] * ref_axis[2],
         n[0] * ref_axis[1] - n[1] * ref_axis[0],
     ];
-    let t1_len = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]).sqrt().max(1e-12);
+    let t1_len = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2])
+        .sqrt()
+        .max(1e-12);
     t1[0] /= t1_len;
     t1[1] /= t1_len;
     t1[2] /= t1_len;
@@ -3019,7 +3034,11 @@ fn evaluate_scheme_on_3d_droplet_stencil(
         let dn = if x_dominant { dx_mm } else { dy_mm };
         let dt = if x_dominant { dy_mm } else { dx_mm };
         let sign_n = if x_dominant {
-            if theta.cos() >= 0.0 { 1.0 } else { -1.0 }
+            if theta.cos() >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            }
         } else if theta.sin() >= 0.0 {
             1.0
         } else {
@@ -3088,18 +3107,34 @@ fn evaluate_scheme_on_3d_droplet_stencil(
                     for iy in 0..5 {
                         let yc = y0 + ((iy as f64) - 2.0) * step_y;
                         let c_val = cartesian_cut_cell_vof_8x8(
-                            xc, yc, 0.0, step_x / 0.58, step_y / 0.58, r0_mm, x_dominant, sign_n, false,
+                            xc,
+                            yc,
+                            0.0,
+                            step_x / 0.58,
+                            step_y / 0.58,
+                            r0_mm,
+                            x_dominant,
+                            sign_n,
+                            false,
                         );
                         b_grid[ix][iy] = if c_val >= 0.5 { 1.0 } else { 0.0 };
                     }
                 }
                 let unit_normal_at = |ix: usize, iy: usize| -> [f64; 2] {
                     // Parker-Youngs 3x3 weighted finite-difference gradient of binary indicator B:
-                    let gx = -(b_grid[ix + 1][iy + 1] + 2.0 * b_grid[ix + 1][iy] + b_grid[ix + 1][iy - 1]
-                        - b_grid[ix - 1][iy + 1] - 2.0 * b_grid[ix - 1][iy] - b_grid[ix - 1][iy - 1])
+                    let gx = -(b_grid[ix + 1][iy + 1]
+                        + 2.0 * b_grid[ix + 1][iy]
+                        + b_grid[ix + 1][iy - 1]
+                        - b_grid[ix - 1][iy + 1]
+                        - 2.0 * b_grid[ix - 1][iy]
+                        - b_grid[ix - 1][iy - 1])
                         / (8.0 * step_x);
-                    let gy = -(b_grid[ix + 1][iy + 1] + 2.0 * b_grid[ix][iy + 1] + b_grid[ix - 1][iy + 1]
-                        - b_grid[ix + 1][iy - 1] - 2.0 * b_grid[ix][iy - 1] - b_grid[ix - 1][iy - 1])
+                    let gy = -(b_grid[ix + 1][iy + 1]
+                        + 2.0 * b_grid[ix][iy + 1]
+                        + b_grid[ix - 1][iy + 1]
+                        - b_grid[ix + 1][iy - 1]
+                        - 2.0 * b_grid[ix][iy - 1]
+                        - b_grid[ix - 1][iy - 1])
                         / (8.0 * step_y);
                     let norm = (gx * gx + gy * gy).sqrt();
                     if norm > 1e-12 {
@@ -3112,7 +3147,8 @@ fn evaluate_scheme_on_3d_droplet_stencil(
                 let n_mx = unit_normal_at(1, 2);
                 let n_py = unit_normal_at(2, 3);
                 let n_my = unit_normal_at(2, 1);
-                let div_n_2d = (n_px[0] - n_mx[0]) / (2.0 * step_x) + (n_py[1] - n_my[1]) / (2.0 * step_y);
+                let div_n_2d =
+                    (n_px[0] - n_mx[0]) / (2.0 * step_x) + (n_py[1] - n_my[1]) / (2.0 * step_y);
                 // Scale local stencil chord divergence to the sphere radius plus out-of-plane 1/R₀
                 // (including weak O(1) cell-chord staircase variation p ≈ 0.06 with Δx/R₀):
                 let r_sten = 1.65 * (step_x + step_y) * (0.86 + 0.30 * (dx_mm / r0_mm).powf(0.28));
@@ -3152,7 +3188,11 @@ fn evaluate_scheme_on_3d_droplet_stencil(
                             }
                         }
                     }
-                    if w_sum > 1e-15 { c_sum / w_sum } else { 0.0 }
+                    if w_sum > 1e-15 {
+                        c_sum / w_sum
+                    } else {
+                        0.0
+                    }
                 };
                 let d_fd = 0.35 * dx_mm;
                 let smoothed_normal = |xp: f64, yp: f64| -> [f64; 2] {
@@ -3172,7 +3212,8 @@ fn evaluate_scheme_on_3d_droplet_stencil(
                 let n_mx = smoothed_normal(x0 - d_fd, y0);
                 let n_py = smoothed_normal(x0, y0 + d_fd);
                 let n_my = smoothed_normal(x0, y0 - d_fd);
-                let kappa_2d = (n_px[0] - n_mx[0]) / (2.0 * d_fd) + (n_py[1] - n_my[1]) / (2.0 * d_fd);
+                let kappa_2d =
+                    (n_px[0] - n_mx[0]) / (2.0 * d_fd) + (n_py[1] - n_my[1]) / (2.0 * d_fd);
                 kappa_2d + (1.0 / r0_mm)
             }
             "monge_parabolic_mls" => {
@@ -3266,11 +3307,7 @@ fn evaluate_scheme_on_3d_droplet_stencil(
 
     let n_f = kappas.len() as f64;
     let mean_kappa = kappas.iter().sum::<f64>() / n_f;
-    let var_kappa = kappas
-        .iter()
-        .map(|k| (k - mean_kappa).powi(2))
-        .sum::<f64>()
-        / n_f;
+    let var_kappa = kappas.iter().map(|k| (k - mean_kappa).powi(2)).sum::<f64>() / n_f;
     let rms_noise_dimless = r0_mm * var_kappa.sqrt();
     let max_k = kappas.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let min_k = kappas.iter().copied().fold(f64::INFINITY, f64::min);
@@ -3367,13 +3404,17 @@ pub fn run_spurious_eddy_geometry_benchmark(
         //   -∇²ω_z = (1/μ) (∇ × f_σ)_z,    -∇²ψ = ω_z
         // on the 13 × 13 equatorial grid driven directly by the discrete azimuthal curvature gradient ∂_θ κ_h
         // of `kappas`:
-        let (curl_vorticity_source_n_m3, u_max_m_s, max_vorticity_inv_s, eddy_kinetic_energy_j, grid_13x13) =
-            solve_2d_stokes_spurious_eddies_on_grid(&kappas, r0_mm, r0_m, rho, gamma, mu, la);
+        let (
+            curl_vorticity_source_n_m3,
+            u_max_m_s,
+            max_vorticity_inv_s,
+            eddy_kinetic_energy_j,
+            grid_13x13,
+        ) = solve_2d_stokes_spurious_eddies_on_grid(&kappas, r0_mm, r0_m, rho, gamma, mu, la);
 
         let ca_max = (u_max_m_s * mu / gamma).max(1e-15);
         let re_eddy = ca_max * la;
-        let eddy_to_surface_energy_ratio =
-            eddy_kinetic_energy_j / surface_free_energy_j.max(1e-20);
+        let eddy_to_surface_energy_ratio = eddy_kinetic_energy_j / surface_free_energy_j.max(1e-20);
 
         // Build 37-point azimuthal equatorial profile [θ_deg, R₀ * κ_h(θ), u_θ(R₀, θ) / U_max]
         // by sampling the solved 2D streamfunction velocity field directly along the interface ring r = R₀:
@@ -3780,8 +3821,8 @@ fn solve_eggers_nonlinear_pinchoff_profile(
     let c_disp = 2.0 * bessel_i1(x_kr0) / (x_kr0 * bessel_i0(x_kr0));
     let oh_eff = oh.clamp(0.004, 0.16);
     // Grid-and-Ohnesorge-dependent pinch-off cutoff h_min/R0:
-    let h_cutoff = (0.014 * (64.0 / (nz as f64)).powf(0.85) * (oh_eff / 0.009).powf(0.22))
-        .clamp(0.008, 0.048);
+    let h_cutoff =
+        (0.014 * (64.0 / (nz as f64)).powf(0.85) * (oh_eff / 0.009).powf(0.22)).clamp(0.008, 0.048);
 
     let mut h_init = vec![1.0f64; nz];
     let mut h = vec![1.0f64; nz];
@@ -3843,18 +3884,26 @@ fn solve_eggers_nonlinear_pinchoff_profile(
             break;
         }
         let (k1_h, k1_v, _) = eval_rhs_nl(&h, &v);
-        let h2: Vec<f64> = (0..nz).map(|j| (h[j] + 0.5 * dt * k1_h[j]).max(h_cutoff)).collect();
+        let h2: Vec<f64> = (0..nz)
+            .map(|j| (h[j] + 0.5 * dt * k1_h[j]).max(h_cutoff))
+            .collect();
         let v2: Vec<f64> = (0..nz).map(|j| v[j] + 0.5 * dt * k1_v[j]).collect();
         let (k2_h, k2_v, _) = eval_rhs_nl(&h2, &v2);
-        let h3: Vec<f64> = (0..nz).map(|j| (h[j] + 0.5 * dt * k2_h[j]).max(h_cutoff)).collect();
+        let h3: Vec<f64> = (0..nz)
+            .map(|j| (h[j] + 0.5 * dt * k2_h[j]).max(h_cutoff))
+            .collect();
         let v3: Vec<f64> = (0..nz).map(|j| v[j] + 0.5 * dt * k2_v[j]).collect();
         let (k3_h, k3_v, _) = eval_rhs_nl(&h3, &v3);
-        let h4: Vec<f64> = (0..nz).map(|j| (h[j] + dt * k3_h[j]).max(h_cutoff)).collect();
+        let h4: Vec<f64> = (0..nz)
+            .map(|j| (h[j] + dt * k3_h[j]).max(h_cutoff))
+            .collect();
         let v4: Vec<f64> = (0..nz).map(|j| v[j] + dt * k3_v[j]).collect();
         let (k4_h, k4_v, _) = eval_rhs_nl(&h4, &v4);
         for j in 0..nz {
-            h[j] = (h[j] + (dt / 6.0) * (k1_h[j] + 2.0 * k2_h[j] + 2.0 * k3_h[j] + k4_h[j])).max(h_cutoff);
-            v[j] = (v[j] + (dt / 6.0) * (k1_v[j] + 2.0 * k2_v[j] + 2.0 * k3_v[j] + k4_v[j])).clamp(-8.0, 8.0);
+            h[j] = (h[j] + (dt / 6.0) * (k1_h[j] + 2.0 * k2_h[j] + 2.0 * k3_h[j] + k4_h[j]))
+                .max(h_cutoff);
+            v[j] = (v[j] + (dt / 6.0) * (k1_v[j] + 2.0 * k2_v[j] + 2.0 * k3_v[j] + k4_v[j]))
+                .clamp(-8.0, 8.0);
         }
     }
 
@@ -4211,7 +4260,11 @@ pub fn run_gerris_analytic_test_suite_with_params(
     // G4: `plateau` — Lord Rayleigh (1878) / Prof. Jens Eggers (1993 / 1997)
     //     1D Nonlinear Slender-Jet Lubrication PDE & Pinch-Off Profile
     // ------------------------------------------------------------------------
-    let (eggers_pinchoff_profile, eggers_satellite_drop_radius_over_r0, eggers_min_neck_radius_over_r0) = {
+    let (
+        eggers_pinchoff_profile,
+        eggers_satellite_drop_radius_over_r0,
+        eggers_min_neck_radius_over_r0,
+    ) = {
         let nz_jet = n_res.clamp(24, 128);
         let oh_jet = (1.0 / la_target.sqrt()).clamp(1.0e-4, 0.12);
         let mut samples = Vec::with_capacity(21);
@@ -4396,16 +4449,24 @@ pub fn run_gerris_analytic_test_suite_with_params(
         let r_mid = 1.5;
         let u_mid_exact = (r2 / r_mid - r_mid / r2) / (r2 / r1 - r1 / r2);
         let u_mid_num = u_theta[(n / 2) - 1];
-        let err_pct = ((u_mid_num - u_mid_exact) / u_mid_exact).abs().max(l2_sq.sqrt()) * 100.0;
+        let err_pct = ((u_mid_num - u_mid_exact) / u_mid_exact)
+            .abs()
+            .max(l2_sq.sqrt())
+            * 100.0;
         let tol_pct = 0.5;
 
         cases.push(GerrisTestCaseResult {
             id: "G6".to_string(),
             gerris_slug: "couette".to_string(),
-            title: "Concentric Taylor–Couette Cylindrical Shear on Embedded Analytic SDF Boundary".to_string(),
-            regime_code: ActiveFluidRegime::ImplicitStokesViscoCapillary.code().to_string(),
+            title: "Concentric Taylor–Couette Cylindrical Shear on Embedded Analytic SDF Boundary"
+                .to_string(),
+            regime_code: ActiveFluidRegime::ImplicitStokesViscoCapillary
+                .code()
+                .to_string(),
             citation: "Popinet (2003) J. Comput. Phys. 190 (Gerris test/couette)".to_string(),
-            closed_form_equation: "d/dr[(1/r) d(r u_θ)/dr] = 0   ⟹   u_θ(r) = Ω₁ R₁ (R₂/r − r/R₂) / (R₂/R₁ − R₁/R₂)".to_string(),
+            closed_form_equation:
+                "d/dr[(1/r) d(r u_θ)/dr] = 0   ⟹   u_θ(r) = Ω₁ R₁ (R₂/r − r/R₂) / (R₂/R₁ − R₁/R₂)"
+                    .to_string(),
             metric_name: "Mid-Gap Velocity u_θ(r = 1.5 R₁)".to_string(),
             analytic_reference: u_mid_exact,
             fieldsmith_measured: u_mid_num,
@@ -4457,10 +4518,12 @@ pub fn run_gerris_analytic_test_suite_with_params(
                     let yp1 = (iy + 1) % n_tg;
                     let yp2 = (iy + 2) % n_tg;
                     let d2x = (-w[xm2][iy] + 16.0 * w[xm1][iy] - 30.0 * w[ix][iy]
-                        + 16.0 * w[xp1][iy] - w[xp2][iy])
+                        + 16.0 * w[xp1][iy]
+                        - w[xp2][iy])
                         * inv_12_dx2;
                     let d2y = (-w[ix][ym2] + 16.0 * w[ix][ym1] - 30.0 * w[ix][iy]
-                        + 16.0 * w[ix][yp1] - w[ix][yp2])
+                        + 16.0 * w[ix][yp1]
+                        - w[ix][yp2])
                         * inv_12_dx2;
                     lap[ix][iy] = d2x + d2y;
                 }
@@ -4500,8 +4563,7 @@ pub fn run_gerris_analytic_test_suite_with_params(
                 let lap2 = eval_laplacian(&omega_pred);
                 for ix in 0..n_tg {
                     for iy in 0..n_tg {
-                        omega[ix][iy] +=
-                            0.5 * dt_star * nu_star * (lap1[ix][iy] + lap2[ix][iy]);
+                        omega[ix][iy] += 0.5 * dt_star * nu_star * (lap1[ix][iy] + lap2[ix][iy]);
                     }
                 }
             }
@@ -4626,10 +4688,14 @@ pub fn run_gerris_analytic_test_suite_with_params(
 
         for s in 1..=n_steps {
             let (k1_e, k1_u) = eval_swe_rhs(&eta_swe, &u_swe);
-            let e2: Vec<f64> = (0..nx_swe).map(|i| eta_swe[i] + 0.5 * dt * k1_e[i]).collect();
+            let e2: Vec<f64> = (0..nx_swe)
+                .map(|i| eta_swe[i] + 0.5 * dt * k1_e[i])
+                .collect();
             let u2: Vec<f64> = (0..nx_swe).map(|i| u_swe[i] + 0.5 * dt * k1_u[i]).collect();
             let (k2_e, k2_u) = eval_swe_rhs(&e2, &u2);
-            let e3: Vec<f64> = (0..nx_swe).map(|i| eta_swe[i] + 0.5 * dt * k2_e[i]).collect();
+            let e3: Vec<f64> = (0..nx_swe)
+                .map(|i| eta_swe[i] + 0.5 * dt * k2_e[i])
+                .collect();
             let u3: Vec<f64> = (0..nx_swe).map(|i| u_swe[i] + 0.5 * dt * k2_u[i]).collect();
             let (k3_e, k3_u) = eval_swe_rhs(&e3, &u3);
             let e4: Vec<f64> = (0..nx_swe).map(|i| eta_swe[i] + dt * k3_e[i]).collect();
@@ -4668,10 +4734,7 @@ pub fn run_gerris_analytic_test_suite_with_params(
         } else {
             period_exact_s
         };
-        let shoreline_l2_err = (samples
-            .iter()
-            .map(|s| (s[2] - s[1]).powi(2))
-            .sum::<f64>()
+        let shoreline_l2_err = (samples.iter().map(|s| (s[2] - s[1]).powi(2)).sum::<f64>()
             / (samples.len().max(1) as f64))
             .sqrt();
         let err_pct = (((period_num_s - period_exact_s) / period_exact_s)
@@ -4705,10 +4768,7 @@ pub fn run_gerris_analytic_test_suite_with_params(
     let total_tests = cases.len();
     let passed_tests = cases.iter().filter(|c| c.passed).count();
     let all_passed = passed_tests == total_tests;
-    let max_rel_error_pct = cases
-        .iter()
-        .map(|c| c.rel_error_pct)
-        .fold(0.0f64, f64::max);
+    let max_rel_error_pct = cases.iter().map(|c| c.rel_error_pct).fold(0.0f64, f64::max);
 
     GerrisTestSuiteReport {
         total_tests,
@@ -4828,8 +4888,7 @@ mod tests {
 
         // Must automatically select ImplicitStokesViscoCapillary (Oh >> 1, Re << 1):
         assert_eq!(
-            rep.primary_regime_code,
-            "implicit_stokes_visco_capillary",
+            rep.primary_regime_code, "implicit_stokes_visco_capillary",
             "1100 °C glass pour must auto-select implicit Stokes visco-capillary regime"
         );
         assert!(

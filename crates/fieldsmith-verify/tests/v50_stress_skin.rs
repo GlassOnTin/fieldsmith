@@ -207,7 +207,8 @@ solve size=3.5
     doc_thick.fill.as_mut().unwrap().skin_max = None; // uniform skin = 2.8 mm
 
     let res = Resolution::Size(3.5);
-    let (_base_thin, g_thin) = graded(&doc_thin, res, clock).expect("graded solve (uniform 1.0 mm)");
+    let (_base_thin, g_thin) =
+        graded(&doc_thin, res, clock).expect("graded solve (uniform 1.0 mm)");
     let (_base_grad, g_grad) =
         graded(&doc_graded_skin, res, clock).expect("graded solve (skin 1.0..2.8 mm)");
     let (_base_thick, g_thick) =

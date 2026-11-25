@@ -687,7 +687,10 @@ fn lattice_term(fx: &FillExpr, param_expr: &str) -> String {
     } else {
         let l = mat_t(&rotation_xyz_deg(fx.rotate));
         let _ = writeln!(pre, "  mat3 L = {l};");
-        ("L * p".to_string(), "  s = vec4(s.x, s.yzw * L);\n".to_string())
+        (
+            "L * p".to_string(),
+            "  s = vec4(s.x, s.yzw * L);\n".to_string(),
+        )
     };
 
     let tpms = if let Some(fam_hi) = morph {

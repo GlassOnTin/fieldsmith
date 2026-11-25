@@ -1305,15 +1305,41 @@ fn machine_twin_compensation_over_mcp() {
     let uncomp = stats["uncomp_rms_um"].as_f64().unwrap();
     let comp = stats["comp_rms_um"].as_f64().unwrap();
     assert!(stats["n_cutting"].as_u64().unwrap() > 0, "{stats}");
-    assert!(uncomp > 5.0, "expected tens-of-µm uncompensated error, got {uncomp}");
-    assert!(comp < uncomp * 0.5, "expected >50% reduction: {uncomp} -> {comp}");
+    assert!(
+        uncomp > 5.0,
+        "expected tens-of-µm uncompensated error, got {uncomp}"
+    );
+    assert!(
+        comp < uncomp * 0.5,
+        "expected >50% reduction: {uncomp} -> {comp}"
+    );
     assert!(stats["improvement_pct"].as_f64().unwrap() > 50.0, "{stats}");
-    assert_eq!(cold["modes"].as_array().unwrap().len(), 3, "{}", cold["modes"]);
-    assert_eq!(cold["compliance_map"]["values"].as_array().unwrap().len(), 121);
-    assert_eq!(cold["compliance_map_x"]["values"].as_array().unwrap().len(), 121);
-    assert_eq!(cold["compliance_map_y"]["values"].as_array().unwrap().len(), 121);
-    assert!(cold["compensated_gcode"].as_str().unwrap().contains("PRE-COMPENSATED"));
-    assert!(cold["loops"]["precomp"].as_str().unwrap().contains("active"));
+    assert_eq!(
+        cold["modes"].as_array().unwrap().len(),
+        3,
+        "{}",
+        cold["modes"]
+    );
+    assert_eq!(
+        cold["compliance_map"]["values"].as_array().unwrap().len(),
+        121
+    );
+    assert_eq!(
+        cold["compliance_map_x"]["values"].as_array().unwrap().len(),
+        121
+    );
+    assert_eq!(
+        cold["compliance_map_y"]["values"].as_array().unwrap().len(),
+        121
+    );
+    assert!(cold["compensated_gcode"]
+        .as_str()
+        .unwrap()
+        .contains("PRE-COMPENSATED"));
+    assert!(cold["loops"]["precomp"]
+        .as_str()
+        .unwrap()
+        .contains("active"));
 
     // Hot solve: simulated thermistors (+5 °C) + a perfect model fully compensates the drift.
     let hot = c.tool_ok(
@@ -1327,8 +1353,16 @@ fn machine_twin_compensation_over_mcp() {
     // The centered exokey clamp path spans ~200 mm of Al travel (not the full 600 mm envelope
     // corner V81's unit check uses), so +5 °C gives ~23 µm peak drift here. The physical claim
     // is that a perfect model compensates whatever drift the path incurs -> residual ~0.
-    assert!(hot["thermal_peak_um"].as_f64().unwrap() > 10.0, "{}", hot["thermal_peak_um"]);
-    assert!(hot["stats"]["comp_rms_um"].as_f64().unwrap() < 1e-6, "{}", hot["stats"]);
+    assert!(
+        hot["thermal_peak_um"].as_f64().unwrap() > 10.0,
+        "{}",
+        hot["thermal_peak_um"]
+    );
+    assert!(
+        hot["stats"]["comp_rms_um"].as_f64().unwrap() < 1e-6,
+        "{}",
+        hot["stats"]
+    );
     assert!(hot["loops"]["thermal"].as_str().unwrap().contains("active"));
 
     // Inline toolpath overrides the preset and re-solves to a small cutting-point count.
@@ -1339,7 +1373,10 @@ fn machine_twin_compensation_over_mcp() {
             "gcode": "G21\nG90\nG0 X100 Y100 Z5 F2200\nG1 Z-1 F110\nG1 X200 Y100 Z-1 F420\nG1 X200 Y200 Z-1 F420\n" }),
     );
     let n_inline = inline["stats"]["n_cutting"].as_u64().unwrap();
-    assert!(n_inline > 0 && n_inline < 100, "expected a small inline path, got {n_inline}");
+    assert!(
+        n_inline > 0 && n_inline < 100,
+        "expected a small inline path, got {n_inline}"
+    );
 
     // Unknown preset is a tool error (isError), not a panic or a fabricated result.
     c.send(&json!({"jsonrpc": "2.0", "id": 83, "method": "tools/call",
@@ -1354,26 +1391,54 @@ fn machine_twin_compensation_over_mcp() {
         "solve_machine_twin",
         json!({ "preset": "duet_6061_surfacing", "preset_toolpath": "duet-6061-surfacing", "map_n": 11 }),
     );
-    assert_eq!(surf["engagement"]["slot_ramp_moves"].as_u64(), Some(1), "{surf}");
-    assert_eq!(surf["engagement"]["open_step_chatter_moves"].as_u64(), Some(0), "{surf}");
-    assert!(surf["engagement"]["max_chatter_risk"].as_f64().unwrap() >= 1.0, "{surf}");
-    assert_eq!(surf["engagement"]["bidirectional_nod_risk"].as_bool(), Some(true), "{surf}");
+    assert_eq!(
+        surf["engagement"]["slot_ramp_moves"].as_u64(),
+        Some(1),
+        "{surf}"
+    );
+    assert_eq!(
+        surf["engagement"]["open_step_chatter_moves"].as_u64(),
+        Some(0),
+        "{surf}"
+    );
+    assert!(
+        surf["engagement"]["max_chatter_risk"].as_f64().unwrap() >= 1.0,
+        "{surf}"
+    );
+    assert_eq!(
+        surf["engagement"]["bidirectional_nod_risk"].as_bool(),
+        Some(true),
+        "{surf}"
+    );
 
     let fin = c.tool_ok(
         85,
         "solve_machine_twin",
         json!({ "preset": "duet_6061_finish", "preset_toolpath": "duet-6061-finish", "map_n": 11 }),
     );
-    assert_eq!(fin["engagement"]["chatter_hazard_moves"].as_u64(), Some(0), "{fin}");
-    assert_eq!(fin["engagement"]["conventional_cutting_mm"].as_f64(), Some(0.0), "{fin}");
-    assert_eq!(fin["engagement"]["bidirectional_nod_risk"].as_bool(), Some(false), "{fin}");
+    assert_eq!(
+        fin["engagement"]["chatter_hazard_moves"].as_u64(),
+        Some(0),
+        "{fin}"
+    );
+    assert_eq!(
+        fin["engagement"]["conventional_cutting_mm"].as_f64(),
+        Some(0.0),
+        "{fin}"
+    );
+    assert_eq!(
+        fin["engagement"]["bidirectional_nod_risk"].as_bool(),
+        Some(false),
+        "{fin}"
+    );
 }
 
 #[test]
 fn exokey_clamp_t29_material_and_brinelling_over_mcp() {
     let mut c = Client::spawn();
     c.initialize();
-    let t29 = include_str!("../../../examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm");
+    let t29 =
+        include_str!("../../../examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm");
     c.tool_ok(90, "open", json!({ "doc": t29 }));
 
     let solved_g10 = c.tool_ok(91, "solve", json!({ "kind": "solve", "dofs": 30000 }));
@@ -1404,4 +1469,87 @@ fn exokey_clamp_t29_material_and_brinelling_over_mcp() {
 
     let ver_6061 = c.tool_ok(95, "verify", json!({ "dofs": 30000 }));
     assert_eq!(ver_6061["verification"]["all_passed"], false, "{ver_6061}");
+}
+
+#[test]
+fn coupled_channel_porous_fill_and_fixed_point_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+    let t30 = include_str!("../../../examples/case-studies/T30-coupled-channel-3d-fixed-point.fsm");
+    c.tool_ok(100, "open", json!({ "doc": t30 }));
+
+    // 1. One-shot unified `porous_fill` channel evaluation over MCP
+    let chan_1d = c.tool_ok(
+        101,
+        "analyze_sdf_channel",
+        json!({
+            "axis": "z",
+            "passage_mode": "porous_fill",
+            "stations": 17,
+            "span_mm": [0.0, 48.0],
+            "mass_flow_kg_s": 0.035
+        }),
+    );
+    assert_eq!(
+        chan_1d["report"]["passage_mode"], "porous_fill",
+        "{chan_1d}"
+    );
+    let a_core = chan_1d["report"]["min_area_mm2"].as_f64().unwrap();
+    let exact_a = std::f64::consts::PI * (14.0 * 14.0 - 9.0 * 9.0);
+    assert!(
+        (a_core - exact_a).abs() / exact_a < 0.015,
+        "expected A_core ~ {exact_a}, got {a_core}"
+    );
+    assert!(
+        chan_1d["report"]["stations"][0]["permeability_mm2"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+
+    // 2. Converged Aitken 3D-FEA <-> 1D fixed-point iteration over MCP
+    let chan_fp = c.tool_ok(
+        102,
+        "analyze_sdf_channel",
+        json!({
+            "axis": "z",
+            "passage_mode": "porous_fill",
+            "stations": 17,
+            "span_mm": [0.0, 48.0],
+            "mass_flow_kg_s": 0.035,
+            "inlet_pressure_mpa": 0.80,
+            "inlet_temp_c": 22.0,
+            "wall_temp_c": 140.0,
+            "bind_region": "hot_liner",
+            "thermal_case": "ThermalRegen",
+            "pressure_case": "JacketPressure",
+            "fixed_point": true,
+            "tol_c": 0.02,
+            "compliance_feedback": true,
+            "dofs": 12000
+        }),
+    );
+    let fp = &chan_fp["fixed_point"];
+    assert_eq!(fp["converged"], true, "{chan_fp}");
+    assert!(
+        fp["final_wall_residual_c"].as_f64().unwrap() <= 0.02,
+        "{fp}"
+    );
+    assert!(
+        fp["energy_balance_rel_err"].as_f64().unwrap() < 0.015,
+        "{fp}"
+    );
+    assert!(
+        fp["max_clearance_change_um"].as_f64().unwrap() > 0.05,
+        "{fp}"
+    );
+
+    // 3. Declarative `solve` + `verify` on T30 pass all 7 live contracts
+    let solved = c.tool_ok(103, "solve", json!({ "kind": "solve", "dofs": 14000 }));
+    assert_eq!(solved["status"], "ok", "{solved}");
+    assert_eq!(solved["single"]["channel"]["converged"], true, "{solved}");
+
+    let ver = c.tool_ok(104, "verify", json!({ "dofs": 14000 }));
+    assert_eq!(ver["status"], "ok", "{ver}");
+    assert_eq!(ver["verification"]["all_passed"], true, "{ver}");
 }

@@ -3,7 +3,6 @@
 //! cross-section extractor (`section`), Sparse Adjoint & Tangent sensitivity analyser,
 //! FOSM `p10/p50/p90` uncertainty propagator, and 3D `.fsm` BC projector.
 
-use crate::porous_hx::{local_porous_props, tpms_cell_law};
 use fieldsmith_doc::command::{apply_doc_command, DocCommand};
 use fieldsmith_doc::fsm;
 use fieldsmith_doc::spatial::SpatialFn;
@@ -12,9 +11,8 @@ use fieldsmith_doc::system::{
     CompiledSystem, DeclAxis, DeclDesignCategory, DeclObjKind, DeclSectionMode, DeclSectionProp,
     DeclarativeSystem,
 };
-use fieldsmith_doc::{Document, FillMode};
+use fieldsmith_doc::Document;
 use fieldsmith_field::expr::{self, Expr};
-use fieldsmith_field::lattice::calibration;
 use fieldsmith_mesh::slice::{polygon_signed_area, slice_field};
 use fieldsmith_solve::coupled_system::{
     sparse_jacobian_from_triplets, CausalAttributionPoint, CausalAttributionTrack,
@@ -54,58 +52,6 @@ fn axis_perm(axis: DeclAxis) -> Result<(usize, usize, usize), String> {
         DeclAxis::Z => Ok((0, 1, 2)),
         DeclAxis::R => Err("section axis cannot be radial 'r' (expected x, y, or z)".into()),
     }
-}
-
-fn polygon_perimeter(poly: &[[f64; 2]]) -> f64 {
-    let n = poly.len();
-    if n < 2 {
-        return 0.0;
-    }
-    let mut sum = 0.0;
-    for i in 0..n {
-        let a = poly[i];
-        let b = poly[(i + 1) % n];
-        let dx = b[0] - a[0];
-        let dy = b[1] - a[1];
-        sum += (dx * dx + dy * dy).sqrt();
-    }
-    sum
-}
-
-#[inline]
-fn smooth_max(a: f64, b: f64, eps: f64) -> f64 {
-    let d = a - b;
-    0.5 * (a + b + (d * d + eps * eps).sqrt())
-}
-
-#[inline]
-fn min_dist_to_polygons_2d(pt: [f64; 2], polys: &[Vec<[f64; 2]>]) -> f64 {
-    let mut best_sq = f64::INFINITY;
-    for poly in polys {
-        let n = poly.len();
-        if n < 2 {
-            continue;
-        }
-        for k in 0..n {
-            let a = poly[k];
-            let b = poly[(k + 1) % n];
-            let abx = b[0] - a[0];
-            let aby = b[1] - a[1];
-            let len_sq = abx * abx + aby * aby;
-            let t = if len_sq > 1e-24 {
-                (((pt[0] - a[0]) * abx + (pt[1] - a[1]) * aby) / len_sq).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let dx = pt[0] - (a[0] + t * abx);
-            let dy = pt[1] - (a[1] + t * aby);
-            let d2 = dx * dx + dy * dy;
-            if d2 < best_sq {
-                best_sq = d2;
-            }
-        }
-    }
-    best_sq.sqrt()
 }
 
 /// Lock transverse slicing domains for every `section` in `spec` from reference document `ref_doc`.
@@ -273,247 +219,32 @@ pub fn extract_system_section_grid(
                     | DeclSectionProp::FillAwet
             )
         });
-        let map_pt = |uvs: [f64; 3]| -> [f64; 3] {
-            let mut world = [0.0; 3];
-            world[dom.u_ax] = uvs[0];
-            world[dom.v_ax] = uvs[1];
-            world[dom.s_ax] = uvs[2];
-            world
-        };
 
         for (i, &s_raw) in stations.iter().enumerate() {
-            let s_eff = if dom.s_cap_hi - dom.s_cap_lo > 2.0 * dom.cap_inset {
-                s_raw.clamp(dom.s_cap_lo + dom.cap_inset, dom.s_cap_hi - dom.cap_inset)
-            } else {
-                0.5 * (dom.s_cap_lo + dom.s_cap_hi)
-            };
-            let layer = if dom.radial {
-                None
-            } else {
-                Some(slice_field(
-                    |uvs| expr::eval(&compiled_target, map_pt(uvs)).v,
-                    dom.lo_perm,
-                    dom.hi_perm,
-                    s_eff,
-                    dom.slice_h,
-                ))
-            };
-            let (
-                void_area,
-                void_perim,
-                void_count,
-                outer_area,
-                outer_perim,
-                outer_count,
-                solid_net_area,
-                solid_net_perim,
-            ) = if dom.radial {
-                let (va, vp, vc, oa, op, oc) = crate::channel::radial_passage_areas(
-                    |p| expr::eval(&compiled_target, p).v,
-                    s_eff,
-                    dom.radial_z_lo,
-                    dom.radial_z_hi,
-                    dom.slice_h,
-                );
-                (va, vp, vc, oa, op, oc, oa, op)
-            } else {
-                let layer = layer.as_ref().unwrap();
-                let mut void_area = 0.0f64;
-                let mut void_perim = 0.0f64;
-                let mut void_count = 0usize;
-                let mut outer_area = 0.0f64;
-                let mut outer_perim = 0.0f64;
-                let mut outer_count = 0usize;
-                for poly in &layer.polygons {
-                    let sa = polygon_signed_area(poly);
-                    let per = polygon_perimeter(poly);
-                    if sa < -1e-9 {
-                        void_area += -sa;
-                        void_perim += per;
-                        void_count += 1;
-                    } else if sa > 1e-9 {
-                        outer_area += sa;
-                        outer_perim += per;
-                        outer_count += 1;
-                    }
-                }
-                let solid_net_area = (outer_area - void_area).max(0.0);
-                let solid_net_perim = outer_perim + void_perim;
-                (
-                    void_area,
-                    void_perim,
-                    void_count,
-                    outer_area,
-                    outer_perim,
-                    outer_count,
-                    solid_net_area,
-                    solid_net_perim,
-                )
-            };
-
-            // Evaluate graded-TPMS porous core properties if requested by any section in this group.
-            let (
-                core_area_mm2,
-                fill_rho,
-                fill_porosity,
-                fill_cell_mm,
-                fill_dh_mm,
-                fill_perm_mm2,
-                fill_beta_per_mm,
-                fill_awet_per_mm,
-            ) = if needs_fill_core {
-                if let Some(ref fill_spec) = doc.fill {
-                    let t_grade = if (s_span_hi - s_span_lo).abs() > 1e-9 {
-                        ((s_raw - s_span_lo) / (s_span_hi - s_span_lo)).clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    };
-                    let g_curved = t_grade.powf(fill_spec.curve.max(1e-3));
-                    let sk = fill_spec.skin
-                        + g_curved
-                            * (fill_spec.skin_max.unwrap_or(fill_spec.skin) - fill_spec.skin);
-                    let erode = fill_spec.erode.unwrap_or(0.0).max(0.0) * (1.0 - g_curved);
-                    let inset = sk + erode;
-                    let core_area = if dom.radial {
-                        // Radial TPMS core: the lattice fills the solid body interior (the f<0
-                        // region, carried by void_area = circ·void_h in the meridional model). The
-                        // annular core area 2πr·void_height is reduced by the skin/erode inset on
-                        // both meridional faces.
-                        let circ = 2.0 * std::f64::consts::PI * s_eff.max(0.0);
-                        let void_h = if circ > 1e-9 { void_area / circ } else { 0.0 };
-                        circ * (void_h - 2.0 * inset).max(0.0)
-                    } else {
-                        let layer = layer.as_ref().expect("fill core requires a planar section");
-                        if solid_net_area <= 1e-12 || layer.polygons.is_empty() {
-                            0.0
-                        } else if inset.abs() <= 1e-12 && !has_keep {
-                            solid_net_area
-                        } else {
-                            let band_hi = 2.0 * dom.slice_h;
-                            let core_layer = slice_field(
-                                |uvs| {
-                                    let p = map_pt(uvs);
-                                    let d3 = expr::eval(&compiled_target, p).v;
-                                    let d_in = if d3 >= band_hi {
-                                        d3 + inset
-                                    } else {
-                                        let sgn = if d3 < 0.0 { -1.0 } else { 1.0 };
-                                        sgn * min_dist_to_polygons_2d([uvs[0], uvs[1]], &layer.polygons)
-                                            + inset
-                                    };
-                                    if has_keep {
-                                        d_in.max(-expr::eval(&keep_expr, p).v)
-                                    } else {
-                                        d_in
-                                    }
-                                },
-                                dom.lo_perm,
-                                dom.hi_perm,
-                                s_eff,
-                                dom.slice_h,
-                            );
-                            core_layer.area().max(0.0)
-                        }
-                    };
-
-                    let a_mm = (fill_spec.cell
-                        + g_curved
-                            * (fill_spec.cell_min.unwrap_or(fill_spec.cell) - fill_spec.cell))
-                        .max(1e-3);
-                    let rho_target =
-                        fill_spec.rho_min + g_curved * (fill_spec.rho_max - fill_spec.rho_min);
-                    let cal_lo = calibration(fill_spec.family, fill_spec.mode);
-                    let law_lo = tpms_cell_law(fill_spec.family);
-                    let w0_raw = cal_lo.param_for(rho_target, a_mm);
-                    let w0 = if fill_spec.mode == FillMode::Sheet {
-                        smooth_max(w0_raw, fill_spec.min_wall, 1e-4)
-                    } else {
-                        w0_raw
-                    };
-                    let (rho_rev, law, w_eff) =
-                        if let Some(mf) = fill_spec.morph.filter(|&m| m != fill_spec.family) {
-                            let cal_hi = calibration(mf, fill_spec.mode);
-                            let law_hi = tpms_cell_law(mf);
-                            let w1_raw = cal_hi.param_for(rho_target, a_mm);
-                            let w1 = if fill_spec.mode == FillMode::Sheet {
-                                smooth_max(w1_raw, fill_spec.min_wall, 1e-4)
-                            } else {
-                                w1_raw
-                            };
-                            let r0 = cal_lo.rho_for(w0, a_mm);
-                            let r1 = cal_hi.rho_for(w1, a_mm);
-                            (
-                                (1.0 - g_curved) * r0 + g_curved * r1,
-                                law_lo.lerp(law_hi, g_curved),
-                                (1.0 - g_curved) * w0 + g_curved * w1,
-                            )
-                        } else {
-                            (cal_lo.rho_for(w0, a_mm), law_lo, w0)
-                        };
-                    let props = local_porous_props(law, fill_spec.mode, rho_rev, a_mm, w_eff);
-                    if core_area > 1e-9 {
-                        (
-                            core_area,
-                            1.0 - props.porosity,
-                            props.porosity,
-                            a_mm,
-                            props.hydraulic_diam_m * 1e3,
-                            props.permeability_m2 * 1e6,
-                            props.beta_per_m * 1e-3,
-                            props.wetted_area_per_m * 1e-3,
-                        )
-                    } else {
-                        (
-                            0.0,
-                            if solid_net_area > 1e-9 { 1.0 } else { 0.0 },
-                            0.0,
-                            a_mm,
-                            0.0,
-                            0.0,
-                            0.0,
-                            0.0,
-                        )
-                    }
-                } else {
-                    (
-                        0.0,
-                        if solid_net_area > 1e-9 { 1.0 } else { 0.0 },
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    )
-                }
-            } else {
-                let a_mm = doc
-                    .fill
-                    .as_ref()
-                    .map(|fs| {
-                        let t_grade = if (s_span_hi - s_span_lo).abs() > 1e-9 {
-                            ((s_raw - s_span_lo) / (s_span_hi - s_span_lo)).clamp(0.0, 1.0)
-                        } else {
-                            0.5
-                        };
-                        let g_curved = t_grade.powf(fs.curve.max(1e-3));
-                        (fs.cell + g_curved * (fs.cell_min.unwrap_or(fs.cell) - fs.cell)).max(1e-3)
-                    })
-                    .unwrap_or(0.0);
-                (0.0, 0.0, 0.0, a_mm, 0.0, 0.0, 0.0, 0.0)
-            };
-
+            let xs = crate::channel::extract_station_cross_section(
+                &compiled_target,
+                &keep_expr,
+                has_keep,
+                doc.fill.as_ref(),
+                &dom,
+                s_span_lo,
+                s_span_hi,
+                s_raw,
+                needs_fill_core,
+            );
             for &sec_idx in &member_idxs {
                 let sec = &spec.sections[sec_idx];
                 let (mode_area, mode_perim, mode_cnt) = match sec.mode {
-                    DeclSectionMode::Void => (void_area, void_perim, void_count),
-                    DeclSectionMode::Outer => (outer_area, outer_perim, outer_count),
-                    DeclSectionMode::Solid => (solid_net_area, solid_net_perim, outer_count),
+                    DeclSectionMode::Void => (xs.void_area, xs.void_perim, xs.void_count),
+                    DeclSectionMode::Outer => (xs.outer_area, xs.outer_perim, xs.outer_count),
+                    DeclSectionMode::Solid => {
+                        (xs.solid_net_area, xs.solid_net_perim, xs.outer_count)
+                    }
                     DeclSectionMode::Auto => {
-                        if sec.shape.is_none() && void_count > 0 {
-                            (void_area, void_perim, void_count)
+                        if sec.shape.is_none() && xs.void_count > 0 {
+                            (xs.void_area, xs.void_perim, xs.void_count)
                         } else {
-                            (solid_net_area, solid_net_perim, outer_count)
+                            (xs.solid_net_area, xs.solid_net_perim, xs.outer_count)
                         }
                     }
                 };
@@ -528,14 +259,14 @@ pub fn extract_system_section_grid(
                         }
                     }
                     DeclSectionProp::Count => mode_cnt as f64,
-                    DeclSectionProp::FillArea => core_area_mm2,
-                    DeclSectionProp::FillRho => fill_rho,
-                    DeclSectionProp::FillPorosity => fill_porosity,
-                    DeclSectionProp::FillCell => fill_cell_mm,
-                    DeclSectionProp::FillDh => fill_dh_mm,
-                    DeclSectionProp::FillPerm => fill_perm_mm2,
-                    DeclSectionProp::FillBeta => fill_beta_per_mm,
-                    DeclSectionProp::FillAwet => fill_awet_per_mm,
+                    DeclSectionProp::FillArea => xs.core_area_mm2,
+                    DeclSectionProp::FillRho => xs.fill_rho,
+                    DeclSectionProp::FillPorosity => xs.fill_porosity,
+                    DeclSectionProp::FillCell => xs.fill_cell_mm,
+                    DeclSectionProp::FillDh => xs.fill_dh_mm,
+                    DeclSectionProp::FillPerm => xs.fill_perm_mm2,
+                    DeclSectionProp::FillBeta => xs.fill_beta_per_mm,
+                    DeclSectionProp::FillAwet => xs.fill_awet_per_mm,
                 };
                 grid[sec_idx * nodes + i] = val;
             }
@@ -611,8 +342,10 @@ pub fn resolve_coupled_doc(doc: &Document) -> Result<Cow<'_, Document>, crate::S
     if !fieldsmith_solve::coupled_system::coupled_pack_has_seed_lets(id, &lets) {
         return Ok(Cow::Borrowed(doc));
     }
-    let fsm_3d = fieldsmith_solve::coupled_system::solve_and_project_by_id(id, &lets)
-        .ok_or_else(|| crate::SetupError(format!("coupled system '{id}' solve/projection failed")))?;
+    let fsm_3d =
+        fieldsmith_solve::coupled_system::solve_and_project_by_id(id, &lets).ok_or_else(|| {
+            crate::SetupError(format!("coupled system '{id}' solve/projection failed"))
+        })?;
     let projected = fsm::parse(&fsm_3d)
         .map_err(|e| crate::SetupError(format!("coupled '{id}' projected .fsm reparse: {e}")))?;
     Ok(Cow::Owned(projected))
@@ -834,9 +567,11 @@ pub fn section_void_area_shape_derivative(
     };
     let target = compile(doc)?;
     let mut d_hi = doc.clone();
-    crate::sensitivity::apply_sens_param(&mut d_hi, &addr, p0 + delta).map_err(crate::SetupError)?;
+    crate::sensitivity::apply_sens_param(&mut d_hi, &addr, p0 + delta)
+        .map_err(crate::SetupError)?;
     let mut d_lo = doc.clone();
-    crate::sensitivity::apply_sens_param(&mut d_lo, &addr, p0 - delta).map_err(crate::SetupError)?;
+    crate::sensitivity::apply_sens_param(&mut d_lo, &addr, p0 - delta)
+        .map_err(crate::SetupError)?;
     let e_hi = compile(&d_hi)?;
     let e_lo = compile(&d_lo)?;
 
@@ -938,7 +673,9 @@ fn exact_section_void_area_metric_derivative(
             }
             Ok(sum / nodes as f64)
         }
-        _ => Err(crate::SetupError(format!("unknown section reduction '{red}'"))),
+        _ => Err(crate::SetupError(format!(
+            "unknown section reduction '{red}'"
+        ))),
     }
 }
 

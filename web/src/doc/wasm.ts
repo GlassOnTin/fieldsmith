@@ -602,6 +602,8 @@ export interface AnalysisMeta {
   system?: DeclarativeSystemVisual;
   /** When `doc.machine_block` is present: solved CNC Machine Twin compliance, compensation, and engagement diagnostics. */
   machine?: MachineTwinResult;
+  /** When `doc.channel` is present: solved 1D SDF / porous-TPMS <-> 3D P2 thermo-elastic fixed-point closure. */
+  channel?: CoupledChannelResult;
 }
 
 /** The wasm `AnalysisOut` handle. Typed arrays are views into wasm memory — copy before
@@ -2039,8 +2041,8 @@ export function calibrateFsmDocument(
 }
 
 export interface ChannelFlowSpec {
-  axis: 'x' | 'y' | 'z';
-  passage_mode: 'auto' | 'interior_void' | 'solid_core';
+  axis: 'x' | 'y' | 'z' | 'r';
+  passage_mode: 'auto' | 'interior_void' | 'solid_core' | 'porous_fill';
   node_id?: string | null;
   stations: number;
   span_mm?: [number, number] | null;
@@ -2070,10 +2072,18 @@ export interface ChannelStation {
   h_fsm_per_mm: number;
   static_pressure_mpa: number;
   bulk_temp_c: number;
+  wall_temp_c: number;
+  normal_disp_mm?: number;
+  fill_rho?: number | null;
+  porosity?: number | null;
+  permeability_mm2?: number | null;
+  forchheimer_beta_per_mm?: number | null;
+  wetted_area_per_mm?: number | null;
 }
 
 export interface ChannelProfileReport {
-  axis: 'x' | 'y' | 'z';
+  axis: 'x' | 'y' | 'z' | 'r';
+  passage_mode?: 'auto' | 'interior_void' | 'solid_core' | 'porous_fill';
   slice_h_mm: number;
   length_mm: number;
   min_area_mm2: number;
@@ -2086,12 +2096,51 @@ export interface ChannelProfileReport {
   mean_h_fsm_per_mm: number;
   mean_pressure_mpa: number;
   mean_bulk_temp_c: number;
+  total_heat_transfer_w: number;
+  mean_fill_rho?: number | null;
+  mean_porosity?: number | null;
+  mean_permeability_mm2?: number | null;
+  mean_wetted_area_per_mm?: number | null;
   stations: ChannelStation[];
+}
+
+export interface ChannelFixedPointIter {
+  iter: number;
+  max_wall_delta_c: number;
+  rms_wall_delta_c: number;
+  aitken_omega: number;
+  q_1d_w: number;
+  q_3d_w: number;
+  outlet_temp_c: number;
+  pressure_drop_kpa: number;
+  max_normal_disp_um: number;
+}
+
+export interface CoupledChannelResult {
+  region: string;
+  thermal_case: string;
+  pressure_case?: string | null;
+  fixed_point: boolean;
+  compliance_feedback: boolean;
+  converged: boolean;
+  iterations: number;
+  tol_c: number;
+  final_wall_residual_c: number;
+  q_1d_w: number;
+  q_3d_w: number;
+  energy_balance_rel_err: number;
+  initial_wall_max_c: number;
+  converged_wall_max_c: number;
+  converged_wall_mean_c: number;
+  max_clearance_change_um: number;
+  residual_history: ChannelFixedPointIter[];
+  profile: ChannelProfileReport;
 }
 
 export interface ChannelAnalyzeResult {
   report: ChannelProfileReport;
   bound_region?: string | null;
+  fixed_point?: CoupledChannelResult | null;
   doc?: Document | null;
 }
 
@@ -2101,6 +2150,12 @@ export function analyzeFsmChannel(
     bind_region?: string;
     thermal_case?: string;
     pressure_case?: string;
+    fixed_point?: boolean;
+    tol_c?: number;
+    max_iters?: number;
+    compliance_feedback?: boolean;
+    dofs?: number;
+    persist_channel?: boolean;
   },
 ): ChannelAnalyzeResult {
   const payload = typeof docOrFsm === 'string' ? docOrFsm : JSON.stringify(docOrFsm);

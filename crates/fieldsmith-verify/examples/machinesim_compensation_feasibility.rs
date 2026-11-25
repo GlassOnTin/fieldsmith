@@ -56,11 +56,29 @@ fn tool_compliance(l: f64, e: f64, d: f64) -> f64 {
 }
 
 // ---- plant vs compensation-model parameters (calibration uncertainty) ----
-struct Params { kc: f64, e_eg: f64, e_tool: f64, rail_k: f64, z_ram_k: f64 }
+struct Params {
+    kc: f64,
+    e_eg: f64,
+    e_tool: f64,
+    rail_k: f64,
+    z_ram_k: f64,
+}
 // "True" plant (what the machine actually does).
-const TRUE: Params = Params { kc: 900.0, e_eg: 35_000.0, e_tool: 600_000.0, rail_k: 150.0, z_ram_k: 60.0 };
+const TRUE: Params = Params {
+    kc: 900.0,
+    e_eg: 35_000.0,
+    e_tool: 600_000.0,
+    rail_k: 150.0,
+    z_ram_k: 60.0,
+};
 // Compensation model (calibrated, but with realistic error: Kc -15%, E_eg -14%, tool -10%, rail -10%).
-const MODEL: Params = Params { kc: 765.0, e_eg: 30_000.0, e_tool: 540_000.0, rail_k: 135.0, z_ram_k: 54.0 };
+const MODEL: Params = Params {
+    kc: 765.0,
+    e_eg: 30_000.0,
+    e_tool: 540_000.0,
+    rail_k: 135.0,
+    z_ram_k: 54.0,
+};
 const TOOL_D: f64 = 2.0; // 2 mm carbide endmill
 const STICKOUT: f64 = 10.0; // mm tool stickout (assumed)
 
@@ -70,38 +88,85 @@ fn cut_force(kind: MoveKind, dz: f64, p: &Params) -> f64 {
     match kind {
         MoveKind::Rapid => 0.0,
         MoveKind::Feed => {
-            if dz < -0.01 { p.kc * 1.0 * 0.04 * 1.5 } // plunge/helix: ap 1.0, fz 0.04
-            else { p.kc * 0.5 * 0.03 * 1.5 } // lateral: ap 0.5, fz 0.03
+            if dz < -0.01 {
+                p.kc * 1.0 * 0.04 * 1.5
+            }
+            // plunge/helix: ap 1.0, fz 0.04
+            else {
+                p.kc * 0.5 * 0.03 * 1.5
+            } // lateral: ap 0.5, fz 0.03
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum MoveKind { Rapid, Feed }
-struct Move { kind: MoveKind, x: f64, y: f64, z: f64, feed: f64, dz: f64 }
+enum MoveKind {
+    Rapid,
+    Feed,
+}
+struct Move {
+    kind: MoveKind,
+    x: f64,
+    y: f64,
+    z: f64,
+    feed: f64,
+    dz: f64,
+}
 
 fn parse_gcode(text: &str) -> Vec<Move> {
     let mut moves = Vec::new();
     let (mut x, mut y, mut z, mut feed) = (0.0, 0.0, 0.0, 0.0);
     for raw in text.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let mut words: BTreeMap<char, f64> = BTreeMap::new();
         let mut g: Option<i32> = None;
         for tok in line.split_whitespace() {
             let mut c = tok.chars();
             let letter = c.next().unwrap_or(' ').to_ascii_uppercase();
             let val: f64 = c.as_str().parse().unwrap_or(f64::NAN);
-            match letter { 'G' => g = Some(val as i32), 'X' | 'Y' | 'Z' | 'F' => { words.insert(letter, val); } _ => {} }
+            match letter {
+                'G' => g = Some(val as i32),
+                'X' | 'Y' | 'Z' | 'F' => {
+                    words.insert(letter, val);
+                }
+                _ => {}
+            }
         }
-        let g = match g { Some(g) => g, None => continue };
-        if g != 0 && g != 1 { continue; }
+        let g = match g {
+            Some(g) => g,
+            None => continue,
+        };
+        if g != 0 && g != 1 {
+            continue;
+        }
         let pz = z;
-        if let Some(&v) = words.get(&'X') { x = v; }
-        if let Some(&v) = words.get(&'Y') { y = v; }
-        if let Some(&v) = words.get(&'Z') { z = v; }
-        if let Some(&v) = words.get(&'F') { feed = v; }
-        moves.push(Move { kind: if g == 0 { MoveKind::Rapid } else { MoveKind::Feed }, x, y, z, feed, dz: z - pz });
+        if let Some(&v) = words.get(&'X') {
+            x = v;
+        }
+        if let Some(&v) = words.get(&'Y') {
+            y = v;
+        }
+        if let Some(&v) = words.get(&'Z') {
+            z = v;
+        }
+        if let Some(&v) = words.get(&'F') {
+            feed = v;
+        }
+        moves.push(Move {
+            kind: if g == 0 {
+                MoveKind::Rapid
+            } else {
+                MoveKind::Feed
+            },
+            x,
+            y,
+            z,
+            feed,
+            dz: z - pz,
+        });
     }
     moves
 }
@@ -109,13 +174,17 @@ fn parse_gcode(text: &str) -> Vec<Move> {
 /// Deflection (µm, vertical) at a move under params p: force × (machine + tool compliance).
 fn deflection(m: &Move, p: &Params) -> f64 {
     let f = cut_force(m.kind, m.dz, p);
-    let c = machine_compliance_z(m.x, m.y, p.e_eg, p.rail_k, p.z_ram_k) + tool_compliance(STICKOUT, p.e_tool, TOOL_D);
+    let c = machine_compliance_z(m.x, m.y, p.e_eg, p.rail_k, p.z_ram_k)
+        + tool_compliance(STICKOUT, p.e_tool, TOOL_D);
     f * c // N × µm/N = µm
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let out_path = args.get(1).cloned().unwrap_or_else(|| "/tmp/exokey_clamp_op1_compensated.gcode".to_string());
+    let out_path = args
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "/tmp/exokey_clamp_op1_compensated.gcode".to_string());
     let gcode = include_str!("fixtures/exokey_clamp_op1.gcode");
     let moves = parse_gcode(gcode);
 
@@ -124,12 +193,16 @@ fn main() {
     let mut comp = Vec::new(); // |δ_true − δ_pred|
     let mut helped_most: Vec<(usize, f64, f64)> = Vec::new(); // (idx, uncomp, comp)
     let mut comp_lines: Vec<String> = Vec::new();
-    comp_lines.push("; PRE-COMPENSATED by fieldsmith machine-twin (V80 model + tool deflection).".into());
+    comp_lines
+        .push("; PRE-COMPENSATED by fieldsmith machine-twin (V80 model + tool deflection).".into());
     comp_lines.push("; MODEL-ACCURACY-LIMITED SIMULATION — not machine-validated. Offset = -predicted deflection (Z).".into());
     let mut mi = 0;
     for raw in gcode.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
-        let is_move = line.starts_with("G0 ") || line.starts_with("G1 ") || line.starts_with("G0\t") || line.starts_with("G1\t");
+        let is_move = line.starts_with("G0 ")
+            || line.starts_with("G1 ")
+            || line.starts_with("G0\t")
+            || line.starts_with("G1\t");
         if is_move && mi < moves.len() {
             let m = &moves[mi];
             let d_true = deflection(m, &TRUE);
@@ -141,8 +214,15 @@ fn main() {
             // Offset the commanded Z by -d_pred (µm → mm). The machine deflects +d_true, so the
             // actual cut lands at z - d_pred + d_true = z + residual (≈ intended).
             let z_comp = m.z - d_pred / 1000.0;
-            let gstr = if m.kind == MoveKind::Rapid { "G0" } else { "G1" };
-            comp_lines.push(format!("{gstr} X{:.3} Y{:.3} Z{:.4} F{:.0}", m.x, m.y, z_comp, m.feed));
+            let gstr = if m.kind == MoveKind::Rapid {
+                "G0"
+            } else {
+                "G1"
+            };
+            comp_lines.push(format!(
+                "{gstr} X{:.3} Y{:.3} Z{:.4} F{:.0}",
+                m.x, m.y, z_comp, m.feed
+            ));
             mi += 1;
         } else {
             comp_lines.push(raw.to_string());
@@ -157,27 +237,49 @@ fn main() {
     };
     let (u_max, u_rms) = stats(&uncomp);
     let (c_max, c_rms) = stats(&comp);
-    let cutting: Vec<usize> = (0..moves.len()).filter(|&i| moves[i].kind == MoveKind::Feed).collect();
-    let u_rms_cut = (cutting.iter().map(|&i| uncomp[i].powi(2)).sum::<f64>() / cutting.len() as f64).sqrt();
-    let c_rms_cut = (cutting.iter().map(|&i| comp[i].powi(2)).sum::<f64>() / cutting.len() as f64).sqrt();
+    let cutting: Vec<usize> = (0..moves.len())
+        .filter(|&i| moves[i].kind == MoveKind::Feed)
+        .collect();
+    let u_rms_cut =
+        (cutting.iter().map(|&i| uncomp[i].powi(2)).sum::<f64>() / cutting.len() as f64).sqrt();
+    let c_rms_cut =
+        (cutting.iter().map(|&i| comp[i].powi(2)).sum::<f64>() / cutting.len() as f64).sqrt();
 
     println!("=== Deflection pre-compensation feasibility proof (SIMULATION, no hardware) ===");
-    println!("Toolpath: {} moves ({} cutting), 2 mm carbide, {:.0} mm stickout", moves.len(), cutting.len(), STICKOUT);
+    println!(
+        "Toolpath: {} moves ({} cutting), 2 mm carbide, {:.0} mm stickout",
+        moves.len(),
+        cutting.len(),
+        STICKOUT
+    );
     println!("Model calibration error vs true plant: Kc 900->765 (-15%), E_eg 35->30 GPa (-14%),");
     println!("  tool E 600->540 GPa (-10%), rail 150->135 N/um (-10%). Residual emerges from this mismatch.");
     println!();
     println!("Predicted vertical error across the toolpath:");
-    println!("  UNCOMPENSATED:  max {:.1} um   RMS {:.1} um   (cutting-only RMS {:.1} um)", u_max, u_rms, u_rms_cut);
-    println!("  COMPENSATED:    max {:.1} um   RMS {:.1} um   (cutting-only RMS {:.1} um)", c_max, c_rms, c_rms_cut);
-    println!("  Improvement:    RMS {:.0}% reduction (cutting {:.0}%), max {:.0}%",
-        (1.0 - c_rms / u_rms) * 100.0, (1.0 - c_rms_cut / u_rms_cut) * 100.0, (1.0 - c_max / u_max) * 100.0);
+    println!(
+        "  UNCOMPENSATED:  max {:.1} um   RMS {:.1} um   (cutting-only RMS {:.1} um)",
+        u_max, u_rms, u_rms_cut
+    );
+    println!(
+        "  COMPENSATED:    max {:.1} um   RMS {:.1} um   (cutting-only RMS {:.1} um)",
+        c_max, c_rms, c_rms_cut
+    );
+    println!(
+        "  Improvement:    RMS {:.0}% reduction (cutting {:.0}%), max {:.0}%",
+        (1.0 - c_rms / u_rms) * 100.0,
+        (1.0 - c_rms_cut / u_rms_cut) * 100.0,
+        (1.0 - c_max / u_max) * 100.0
+    );
     println!();
     // Where it helps most: top-5 by uncompensated deflection.
     helped_most.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
     println!("Where compensation helps most (highest-deflection points):");
     for &(i, u, c) in helped_most.iter().take(5) {
         let m = &moves[i];
-        println!("  move {} at ({:.1},{:.1},{:.2}): {:.1} um -> {:.1} um", i, m.x, m.y, m.z, u, c);
+        println!(
+            "  move {} at ({:.1},{:.1},{:.2}): {:.1} um -> {:.1} um",
+            i, m.x, m.y, m.z, u, c
+        );
     }
     println!();
     println!("Residual floor (NOT removed by pre-compensation):");
@@ -186,14 +288,26 @@ fn main() {
     println!("  Model error: the ~{:.1} um compensated RMS above IS the model-error residual (calibration-limited).", c_rms_cut);
     println!("  => real achievable compensated tolerance ~ backlash floor unless M425 + better calibration.");
     println!();
-    println!("Pre-compensated G-code written: {} ({} lines)", out_path, comp_lines.len());
+    println!(
+        "Pre-compensated G-code written: {} ({} lines)",
+        out_path,
+        comp_lines.len()
+    );
     println!();
-    println!("NOT VERIFIED: simulation only (no machine cut); Kc/epoxy-modulus/tool/rail assumptions;");
+    println!(
+        "NOT VERIFIED: simulation only (no machine cut); Kc/epoxy-modulus/tool/rail assumptions;"
+    );
     println!("  simplified per-move engagement (real needs stock model); Z-only compensation (V80 mapped C_z;");
     println!("  X/Y not mapped); thermal + chatter NOT compensated here (thermistor loop / SLD avoidance separate).");
 
     // The proof: compensation must substantially reduce the predicted error.
-    assert!(c_rms_cut < u_rms_cut * 0.5, "compensation should halve cutting RMS error");
-    assert!(u_rms_cut > 10.0, "uncompensated error should be ~tens of um");
+    assert!(
+        c_rms_cut < u_rms_cut * 0.5,
+        "compensation should halve cutting RMS error"
+    );
+    assert!(
+        u_rms_cut > 10.0,
+        "uncompensated error should be ~tens of um"
+    );
     assert!(c_rms_cut < 10.0, "compensated error should be ~few um");
 }

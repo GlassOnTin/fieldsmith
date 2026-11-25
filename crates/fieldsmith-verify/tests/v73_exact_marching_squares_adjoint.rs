@@ -14,7 +14,9 @@ use std::f64::consts::PI;
 use std::path::PathBuf;
 
 fn read_example(rel: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(rel);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -26,13 +28,14 @@ fn v73_report() {
         "Exact Marching-Squares Contour Shape-Derivative ∂A_void/∂p = +∮(∂f/∂p)/|∇f| ds",
     );
 
-    let a23 = fsm::parse(&read_example("analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm"))
-        .expect("A23 parse");
+    let a23 = fsm::parse(&read_example(
+        "analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm",
+    ))
+    .expect("A23 parse");
 
     // Throat void area A_throat = π·r_throat² → ∂A/∂r_throat = 2π·r_throat = 2π·4 (analytic).
-    let exact_throat =
-        section_void_area_shape_derivative(&a23, "A_flow", 40.0, "r_throat", 4.0)
-            .expect("exact contour derivative at throat");
+    let exact_throat = section_void_area_shape_derivative(&a23, "A_flow", 40.0, "r_throat", 4.0)
+        .expect("exact contour derivative at throat");
     r.check(Check::relative(
         "Exact contour ∂A_throat/∂r_throat = 2π·r_throat (analytic)",
         2.0 * PI * 4.0,
@@ -66,9 +69,8 @@ fn v73_report() {
     ));
 
     // Inlet void area A_inlet = π·r_in² → ∂A/∂r_in = 2π·r_in = 2π·8 (analytic).
-    let exact_inlet =
-        section_void_area_shape_derivative(&a23, "A_flow", 0.0, "r_in", 8.0)
-            .expect("exact contour derivative at inlet");
+    let exact_inlet = section_void_area_shape_derivative(&a23, "A_flow", 0.0, "r_in", 8.0)
+        .expect("exact contour derivative at inlet");
     r.check(Check::relative(
         "Exact contour ∂A_inlet/∂r_in = 2π·r_in (analytic)",
         2.0 * PI * 8.0,
@@ -78,8 +80,10 @@ fn v73_report() {
     ));
 
     // Radial sections are excluded from the planar contour method (meridional model).
-    let a26 = fsm::parse(&read_example("analytic/A26-radial-annular-diffuser-sections.fsm"))
-        .expect("A26 parse");
+    let a26 = fsm::parse(&read_example(
+        "analytic/A26-radial-annular-diffuser-sections.fsm",
+    ))
+    .expect("A26 parse");
     let radial_err = section_void_area_shape_derivative(&a26, "A_flow", 10.0, "mdot", 0.5);
     r.check(Check::absolute(
         "Radial section rejected by planar contour method (meridional model)",

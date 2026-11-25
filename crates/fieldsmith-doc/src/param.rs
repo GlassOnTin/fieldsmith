@@ -296,6 +296,23 @@ pub fn resolve(doc: &Document, addr: &ParamAddr) -> Result<(), String> {
             )),
         };
     }
+    if id == "channel" && doc.channel.is_some() {
+        return match (attr, addr.comp) {
+            (
+                "mdot" | "tin" | "pin" | "twall" | "density" | "viscosity" | "conductivity" | "cp"
+                | "roughness" | "tol",
+                None,
+            ) => Ok(()),
+            (
+                "mdot" | "tin" | "pin" | "twall" | "density" | "viscosity" | "conductivity" | "cp"
+                | "roughness" | "tol",
+                Some(_),
+            ) => Err(format!("param {addr}: {attr} takes no component index")),
+            _ => Err(format!(
+                "param {addr}: channel has no numeric parameter {attr:?} — mdot, tin, pin, twall, density, viscosity, conductivity, cp, roughness, tol"
+            )),
+        };
+    }
     Err(format!(
         "param {addr}: no node, load, temperature, convection or heat flux named {id:?} (or contact/hx)"
     ))
@@ -591,6 +608,24 @@ fn write_plain(doc: &mut Document, target: &str, attr: &str, comp: Option<usize>
                 ("cold_mdot", None) => hx.cold_mdot = Some(v),
                 ("cold_tin", None) => hx.cold_tin = v,
                 ("pout", None) => hx.pout_kpa = v,
+                _ => unreachable!("the writer was checked against this statement"),
+            }
+            return;
+        }
+    }
+    if target == "channel" {
+        if let Some(ch) = doc.channel.as_mut() {
+            match (attr, comp) {
+                ("mdot", None) => ch.mdot = v,
+                ("tin", None) => ch.tin = v,
+                ("pin", None) => ch.pin = v,
+                ("twall", None) => ch.twall = v,
+                ("density", None) => ch.density = v,
+                ("viscosity", None) => ch.viscosity = v,
+                ("conductivity", None) => ch.conductivity = v,
+                ("cp", None) => ch.cp = v,
+                ("roughness", None) => ch.roughness = v,
+                ("tol", None) => ch.tol = v,
                 _ => unreachable!("the writer was checked against this statement"),
             }
             return;

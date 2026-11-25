@@ -245,11 +245,7 @@ fn fit_power_law(pts: &[(f64, f64)]) -> (f64, f64) {
     let ys: Vec<f64> = pts.iter().map(|p| p.1.ln()).collect();
     let xm = xs.iter().sum::<f64>() / n_pts;
     let ym = ys.iter().sum::<f64>() / n_pts;
-    let num: f64 = xs
-        .iter()
-        .zip(&ys)
-        .map(|(x, y)| (x - xm) * (y - ym))
-        .sum();
+    let num: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - xm) * (y - ym)).sum();
     let den: f64 = xs.iter().map(|x| (x - xm).powi(2)).sum();
     let n = num / den;
     let c = (ym - n * xm).exp();
@@ -481,7 +477,10 @@ fn v48_live_coupon_sweep_reproduces_table() {
     for row in &COUPON_TABLE {
         let mut s = CouponSpec::new(row.family, row.mode, row.rho_nom);
         s.n = 3;
-        if row.family == Family::Diamond && row.mode == FillMode::Sheet && (row.rho_nom - 0.3).abs() < 1e-6 {
+        if row.family == Family::Diamond
+            && row.mode == FillMode::Sheet
+            && (row.rho_nom - 0.3).abs() < 1e-6
+        {
             s.shift = 0.13;
         }
         let res = coupon::run(&s);

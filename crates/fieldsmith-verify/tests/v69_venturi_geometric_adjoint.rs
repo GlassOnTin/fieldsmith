@@ -20,9 +20,15 @@ fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let text = result["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("missing text content for {name}: {reply}"));
@@ -101,12 +107,15 @@ fn v69_report() {
     ));
 
     // Nominal extracted geometry (r_throat = 4): A_throat = π·4², D_h = 2·4.
-    let (solve_err, solve) = mcp_tool_call(&mut srv, 3, "solve", json!({"kind":"solve","dofs":14000}));
+    let (solve_err, solve) =
+        mcp_tool_call(&mut srv, 3, "solve", json!({"kind":"solve","dofs":14000}));
     assert!(!solve_err, "MCP A23 solve failed: {solve}");
     r.check(Check::relative(
         "Extracted throat bore area A_flow.min = π·r_throat² (r_throat = 4)",
         16.0 * PI,
-        section(&solve, "A_flow")["min"].as_f64().expect("A_flow.min"),
+        section(&solve, "A_flow")["min"]
+            .as_f64()
+            .expect("A_flow.min"),
         "mm²",
         0.005,
     ));
@@ -125,20 +134,32 @@ fn v69_report() {
     r.check(Check::absolute(
         "A23 literate @assert contracts pass verify at nominal",
         1.0,
-        if ver["status"] == json!("ok") { 1.0 } else { 0.0 },
+        if ver["status"] == json!("ok") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     // Perturb the geometry lever: set_let r_throat=5 must re-feed the sketch → bore → sections.
-    let (set_err, set) = mcp_tool_call(&mut srv, 5, "set_let", json!({"name":"r_throat","value":5.0}));
+    let (set_err, set) = mcp_tool_call(
+        &mut srv,
+        5,
+        "set_let",
+        json!({"name":"r_throat","value":5.0}),
+    );
     assert!(!set_err, "set_let r_throat failed: {set}");
-    let (solve2_err, solve2) = mcp_tool_call(&mut srv, 6, "solve", json!({"kind":"solve","dofs":14000}));
+    let (solve2_err, solve2) =
+        mcp_tool_call(&mut srv, 6, "solve", json!({"kind":"solve","dofs":14000}));
     assert!(!solve2_err, "A23 solve after set_let failed: {solve2}");
     r.check(Check::relative(
         "set_let r_throat=5 moves throat area to 25π (geometry genuinely re-fed)",
         25.0 * PI,
-        section(&solve2, "A_flow")["min"].as_f64().expect("A_flow.min perturbed"),
+        section(&solve2, "A_flow")["min"]
+            .as_f64()
+            .expect("A_flow.min perturbed"),
         "mm²",
         0.005,
     ));

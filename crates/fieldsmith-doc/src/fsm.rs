@@ -1756,6 +1756,119 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
                     pout_kpa,
                 });
             }
+            "channel" => {
+                let mut a = c.attrs("channel", &let_scope(&doc))?;
+                let region = a.req_string("region")?;
+                let axis = a
+                    .string("axis")?
+                    .unwrap_or_else(|| "z".to_string())
+                    .to_ascii_lowercase();
+                if !matches!(axis.as_str(), "x" | "y" | "z" | "r") {
+                    return Err(err(format!(
+                        "unknown channel axis '{axis}' (expected x, y, z, or r)"
+                    )));
+                }
+                let mode_raw = a
+                    .string("mode")?
+                    .unwrap_or_else(|| "auto".to_string())
+                    .to_ascii_lowercase();
+                let mode = match mode_raw.as_str() {
+                    "auto" => "auto".to_string(),
+                    "void" | "interior" | "interior_void" | "hole" => "interior_void".to_string(),
+                    "solid" | "core" | "solid_core" => "solid_core".to_string(),
+                    "porous" | "porous_fill" | "tpms" | "fill" => "porous_fill".to_string(),
+                    other => {
+                        return Err(err(format!(
+                            "unknown channel mode '{other}' (expected auto, interior_void, solid_core, or porous_fill)"
+                        )))
+                    }
+                };
+                let node_id = a.string("node")?;
+                let stations = (a.num_or("stations", 24.0)?.round() as usize).clamp(4, 200);
+                let span = a.signed_pair("span")?;
+                let slice_h = a.num("slice_h")?;
+                let mdot = a.expr_num_or("mdot", "mdot", 0.05)?;
+                let density = a.expr_num_or("density", "density", 997.0)?;
+                let viscosity = a.expr_num_or("viscosity", "viscosity", 8.9e-4)?;
+                let conductivity = a.expr_num_or("conductivity", "conductivity", 0.60)?;
+                let cp = a.expr_num_or("cp", "cp", 4182.0)?;
+                let roughness = a.expr_num_or("roughness", "roughness", 0.005)?;
+                let pin = a.expr_num_or("pin", "pin", 0.50)?;
+                let tin = a.expr_num_or("tin", "tin", 20.0)?;
+                let twall = a.expr_num_or("twall", "twall", 120.0)?;
+                let thermal_case = a
+                    .string("thermal_case")?
+                    .unwrap_or_else(|| "Channel Thermal".to_string());
+                let pressure_case = a.string("pressure_case")?;
+                let fixed_point = match a.take("fixed_point") {
+                    None => true,
+                    Some(None) => true,
+                    Some(Some(Val::Ident(s) | Val::Str(s))) => {
+                        match s.to_ascii_lowercase().as_str() {
+                            "true" | "yes" | "on" | "1" => true,
+                            "false" | "no" | "off" | "0" => false,
+                            _ => {
+                                return Err(
+                                    err("channel fixed_point= expects true or false".into()),
+                                )
+                            }
+                        }
+                    }
+                    Some(Some(Val::Num(v))) => v != 0.0,
+                    Some(_) => {
+                        return Err(err("channel fixed_point= expects true or false".into()))
+                    }
+                };
+                let tol = a.expr_num_or("tol", "tol", 0.05)?;
+                let max_iters = (a.num_or("max_iters", 12.0)?.round() as usize).clamp(1, 200);
+                let compliance_feedback = match a.take("compliance_feedback") {
+                    None => false,
+                    Some(None) => true,
+                    Some(Some(Val::Ident(s) | Val::Str(s))) => {
+                        match s.to_ascii_lowercase().as_str() {
+                            "true" | "yes" | "on" | "1" => true,
+                            "false" | "no" | "off" | "0" => false,
+                            _ => {
+                                return Err(err(
+                                    "channel compliance_feedback= expects true or false".into(),
+                                ))
+                            }
+                        }
+                    }
+                    Some(Some(Val::Num(v))) => v != 0.0,
+                    Some(_) => {
+                        return Err(err(
+                            "channel compliance_feedback= expects true or false".into()
+                        ))
+                    }
+                };
+                doc.consumed.append(&mut a.consumed);
+                a.finish()?;
+                doc.channel = Some(crate::model::ChannelCouplingSpec {
+                    region,
+                    axis,
+                    mode,
+                    node_id,
+                    stations,
+                    span,
+                    slice_h,
+                    mdot,
+                    density,
+                    viscosity,
+                    conductivity,
+                    cp,
+                    roughness,
+                    pin,
+                    tin,
+                    twall,
+                    thermal_case,
+                    pressure_case,
+                    fixed_point,
+                    tol,
+                    max_iters,
+                    compliance_feedback,
+                });
+            }
             "solve" => {
                 let mut a = c.attrs("", &let_scope(&doc))?;
                 doc.solve.size = match a.take("size") {
@@ -1852,7 +1965,9 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
             "hertz" => {
                 let id = c.ident("a hertz contact name")?;
                 if doc.hertz_contacts.iter().any(|h| h.id == id) {
-                    return Err(err(format!("Hertz contact '{id}' is defined more than once")));
+                    return Err(err(format!(
+                        "Hertz contact '{id}' is defined more than once"
+                    )));
                 }
                 let mut a = c.attrs(&id, &let_scope(&doc))?;
                 let mat = a.string("mat")?.unwrap_or_else(|| "part".into());
@@ -2995,8 +3110,9 @@ fn parse_system_body_line(
             let axis = match a.string("axis")?.as_deref() {
                 None => None,
                 Some(ax) => {
-                    let parsed = DeclAxis::parse(ax)
-                        .ok_or_else(|| err(format!("section '{name}': axis must be x, y, z, or r")))?;
+                    let parsed = DeclAxis::parse(ax).ok_or_else(|| {
+                        err(format!("section '{name}': axis must be x, y, z, or r"))
+                    })?;
                     Some(parsed)
                 }
             };
@@ -3761,6 +3877,76 @@ pub fn print(doc: &Document) -> String {
         }
         if m.map_n != 41 {
             line += &format!(" map_n={}", m.map_n);
+        }
+        let _ = writeln!(o, "{line}");
+    }
+    if let Some(ch) = &doc.channel {
+        o.push('\n');
+        let has_c = |attr: &str| {
+            doc.consumed
+                .iter()
+                .any(|c| c.target == "channel" && c.attr == attr)
+        };
+        let mut line = format!(
+            "channel region={} axis={} mode={} stations={}",
+            id_tok(&ch.region),
+            id_tok(&ch.axis),
+            id_tok(&ch.mode),
+            ch.stations,
+        );
+        if let Some(ref nid) = ch.node_id {
+            line += &format!(" node={}", id_tok(nid));
+        }
+        if let Some([s0, s1]) = ch.span {
+            line += &format!(" span=({}, {})", n(s0), n(s1));
+        }
+        if let Some(sh) = ch.slice_h {
+            line += &format!(" slice_h={}", n(sh));
+        }
+        line += &format!(" mdot={}", p.num_for("channel", "mdot", None, ch.mdot));
+        if (ch.density - 997.0).abs() > 1e-12 || has_c("density") {
+            line += &format!(
+                " density={}",
+                p.num_for("channel", "density", None, ch.density)
+            );
+        }
+        if (ch.viscosity - 8.9e-4).abs() > 1e-15 || has_c("viscosity") {
+            line += &format!(
+                " viscosity={}",
+                p.num_for("channel", "viscosity", None, ch.viscosity)
+            );
+        }
+        if (ch.conductivity - 0.60).abs() > 1e-12 || has_c("conductivity") {
+            line += &format!(
+                " conductivity={}",
+                p.num_for("channel", "conductivity", None, ch.conductivity)
+            );
+        }
+        if (ch.cp - 4182.0).abs() > 1e-12 || has_c("cp") {
+            line += &format!(" cp={}", p.num_for("channel", "cp", None, ch.cp));
+        }
+        if (ch.roughness - 0.005).abs() > 1e-12 || has_c("roughness") {
+            line += &format!(
+                " roughness={}",
+                p.num_for("channel", "roughness", None, ch.roughness)
+            );
+        }
+        line += &format!(" pin={}", p.num_for("channel", "pin", None, ch.pin));
+        line += &format!(" tin={}", p.num_for("channel", "tin", None, ch.tin));
+        line += &format!(" twall={}", p.num_for("channel", "twall", None, ch.twall));
+        line += &format!(" thermal_case={}", q(&ch.thermal_case));
+        if let Some(ref pc) = ch.pressure_case {
+            line += &format!(" pressure_case={}", q(pc));
+        }
+        line += &format!(" fixed_point={}", ch.fixed_point);
+        if (ch.tol - 0.05).abs() > 1e-12 || has_c("tol") {
+            line += &format!(" tol={}", p.num_for("channel", "tol", None, ch.tol));
+        }
+        if ch.max_iters != 12 {
+            line += &format!(" max_iters={}", ch.max_iters);
+        }
+        if ch.compliance_feedback {
+            line += " compliance_feedback=true";
         }
         let _ = writeln!(o, "{line}");
     }

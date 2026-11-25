@@ -72,7 +72,9 @@ fn y_beam_section() -> (f64, f64, f64, f64) {
     let mass_per_m = (a_steel * RHO_STEEL + a_eg * RHO_EPOXY_GRANITE) * 1e-3; // mm²·g/cm³ → kg/m
     (ei, e_eff, area, mass_per_m)
 }
-fn i_outer_area() -> f64 { Y_BEAM_W * Y_BEAM_H }
+fn i_outer_area() -> f64 {
+    Y_BEAM_W * Y_BEAM_H
+}
 
 /// 4080 Al T-slot X-bridge section, approximated as a hollow Al box 40×80 outer / 30×70 inner
 /// (~5 mm wall). I_strong ≈ 85 cm⁴ vs the real 4080 T-slot ~74 cm⁴ (datasheet) — the hollow box
@@ -108,10 +110,10 @@ fn tool_compliance_z(x: f64, y: f64) -> f64 {
     let (i_x, _, _) = x_bridge_section();
     let ei_x = E_AL * i_x;
     let c_xbridge = ss_beam_compliance(x, X_BRIDGE_L, ei_x); // mm/N
-    // Two Y beams share the gantry load (F/2 each); gantry deflection = one beam under F/2.
+                                                             // Two Y beams share the gantry load (F/2 each); gantry deflection = one beam under F/2.
     let c_ybeam = 0.5 * ss_beam_compliance(y, Y_BEAM_L, ei_y); // mm/N
     let c_zram = 1.0 / (Z_RAM_K_N_PER_UM * 1000.0); // N/µm → mm/N (×1000 N/mm per N/µm)
-    // Rail joints: ~4 HGR20 blocks in the vertical load path (2 Y + 2 X), each assumed k.
+                                                    // Rail joints: ~4 HGR20 blocks in the vertical load path (2 Y + 2 X), each assumed k.
     let c_rails = 4.0 / (HGR20_BLOCK_K_N_PER_UM * 1000.0);
     let c_screw = 1.0 / screw_axial_k_n_per_mm(Y_BEAM_L); // mm/N (Y screw axial in series)
     (c_xbridge + c_ybeam + c_zram + c_rails + c_screw) * 1e6 // mm/N → µm/kN (×1e3 N/kN ×1e3 µm/mm)
@@ -173,11 +175,17 @@ fn v80_report() {
 
     r.check(Check::relative(
         "FEM X-bridge section EI (strong/vertical) vs analytical hollow-box EI (within 12%)",
-        ei_x, ei_fem, "N·mm²", 0.12,
+        ei_x,
+        ei_fem,
+        "N·mm²",
+        0.12,
     ));
     r.check(Check::relative(
         "FEM X-bridge 1st cantilever frequency (weak-axis) vs Euler-Bernoulli (within 12%)",
-        f1_ref, f1_fem, "Hz", 0.12,
+        f1_ref,
+        f1_fem,
+        "Hz",
+        0.12,
     ));
 
     // ---- tool-point rigidity map (analytical gantry model) ------------------------------------
@@ -200,19 +208,31 @@ fn v80_report() {
         c_max = c_max.max(c);
         c_min = c_min.min(c);
         let rigidity = 1000.0 / c; // µm/kN → N/µm (1 kN/µm = 1000 N/µm; C µm/kN → 1000/C N/µm)
-        map_rows += &format!("| {} | {:.1} | {:.2} | X-bridge bending |\n", name, c, rigidity);
+        map_rows += &format!(
+            "| {} | {:.1} | {:.2} | X-bridge bending |\n",
+            name, c, rigidity
+        );
     }
     let c_center = tool_compliance_z(300.0, 300.0);
     r.check(Check::absolute(
         "Rigidity map: center is the most compliant position (X-bridge midspan)",
-        1.0, if c_center >= c_max - 1e-6 { 1.0 } else { 0.0 }, "-", 0.0,
+        1.0,
+        if c_center >= c_max - 1e-6 { 1.0 } else { 0.0 },
+        "-",
+        0.0,
     ));
     r.check(Check::absolute(
         "Rigidity map: X-bridge bending dominates Y-beam bending (>5x at center)",
         1.0,
         if ss_beam_compliance(300.0, X_BRIDGE_L, ei_x)
-            > 5.0 * 0.5 * ss_beam_compliance(300.0, Y_BEAM_L, ei_y) { 1.0 } else { 0.0 },
-        "-", 0.0,
+            > 5.0 * 0.5 * ss_beam_compliance(300.0, Y_BEAM_L, ei_y)
+        {
+            1.0
+        } else {
+            0.0
+        },
+        "-",
+        0.0,
     ));
 
     // ---- mode estimates (analytical) ----------------------------------------------------------
@@ -250,7 +270,10 @@ fn v80_report() {
             f1_fem, f1_ref, (f1_fem - f1_ref) / f1_ref * 100.0,
         ),
     );
-    r.section("Tool-point vertical rigidity map (C_z across the 600×600 envelope)", map_rows);
+    r.section(
+        "Tool-point vertical rigidity map (C_z across the 600×600 envelope)",
+        map_rows,
+    );
     r.section(
         "Rigidity map interpretation",
         format!(

@@ -260,6 +260,9 @@ pub struct Analysis {
     /// CNC machine digital-twin result (compliance map + modes + deflection field + pre-compensated
     /// G-code + residual) when `doc.machine_block` is `Some`. Analytical, no FEM mesh required.
     pub machine: Option<fieldsmith_solve::machine::CompensationResult>,
+    /// Converged 1D SDF / graded-TPMS channel <-> 3D P2 thermo-elastic fixed-point result when
+    /// `doc.channel` is `Some`.
+    pub channel: Option<channel::CoupledChannelResult>,
 }
 
 /// Problems the user can fix, reported in their words.
@@ -375,8 +378,12 @@ pub fn evaluate_hertz_contacts(
         } else {
             &hc.mat
         };
-        let tmat = materials::find(doc, target_id)
-            .ok_or_else(|| SetupError(format!("unknown material '{target_id}' on hertz '{}'", hc.id)))?;
+        let tmat = materials::find(doc, target_id).ok_or_else(|| {
+            SetupError(format!(
+                "unknown material '{target_id}' on hertz '{}'",
+                hc.id
+            ))
+        })?;
         let imat = materials::find(doc, &hc.indenter).ok_or_else(|| {
             SetupError(format!(
                 "unknown indenter material '{}' on hertz '{}'",
@@ -2552,7 +2559,13 @@ pub fn analyse_full(
     let (sys_resolved, system_visual) =
         crate::declarative_system::resolve_system_doc_and_visual(&coupled_doc)?;
     let sdoc = structural_doc(sys_resolved.as_ref());
-    let doc = sdoc.as_ref();
+    let mut channel_seeded_doc: Option<Document> = None;
+    if sdoc.channel.is_some() {
+        let mut seeded = sdoc.as_ref().clone();
+        crate::channel::seed_channel_bcs_for_prepare(&mut seeded)?;
+        channel_seeded_doc = Some(seeded);
+    }
+    let prep_doc = channel_seeded_doc.as_ref().unwrap_or(sdoc.as_ref());
     let Prepared {
         mesh,
         facets,
@@ -2575,7 +2588,23 @@ pub fn analyse_full(
         h,
         quality,
         mesh_ms,
-    } = prepare(doc, res, clock, modes.is_none())?;
+    } = prepare(prep_doc, res, clock, modes.is_none())?;
+    let channel_result = if let Some(ref mut ch_doc) = channel_seeded_doc {
+        Some(crate::channel::resolve_channel_coupling_on_prepared(
+            ch_doc,
+            &mesh,
+            &facets,
+            &fixed,
+            &mat,
+            &young,
+            &k_elem,
+            &alpha_elem,
+            h,
+        )?)
+    } else {
+        None
+    };
+    let doc = channel_seeded_doc.as_ref().unwrap_or(sdoc.as_ref());
     // `prepare` has just returned, so `clock` is its meshing end; its t0 is mesh_ms back.
     let t_mesh = clock();
     let t0 = t_mesh - mesh_ms;
@@ -2852,6 +2881,7 @@ pub fn analyse_full(
         machine: machine_spec
             .as_ref()
             .and_then(|s| crate::machine_bridge::solve_machine(s).ok()),
+        channel: channel_result,
     })
 }
 
@@ -2907,6 +2937,7 @@ fn machine_only_analysis(result: fieldsmith_solve::machine::CompensationResult) 
         transient: Vec::new(),
         system: None,
         machine: Some(result),
+        channel: None,
     }
 }
 

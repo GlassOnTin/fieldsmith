@@ -2952,7 +2952,13 @@ pub(crate) fn format_lerp_axis(axis: &str, samples: &[(f64, f64)]) -> Option<Str
     }
     let mut parts = vec![axis.to_string()];
     let mut prev_s = f64::NEG_INFINITY;
-    let fmt = |x: f64| if x == 0.0 { "0".to_string() } else { format!("{x}") };
+    let fmt = |x: f64| {
+        if x == 0.0 {
+            "0".to_string()
+        } else {
+            format!("{x}")
+        }
+    };
     for &(s, v) in samples {
         if !(s.is_finite() && v.is_finite()) {
             return None;
@@ -2989,7 +2995,11 @@ pub fn build_swirl_combustor_3d_fsm_from_state(
         for i in 0..n {
             let tl_k = state[i * AnnularSwirlSprayCombustorSystem::DOFS_PER_NODE + 3];
             let z1d = (i as f64) * 60.0 / ((n - 1) as f64);
-            let tc = if tl_k > 273.15 { tl_k } else { rep.liner_wall_temp_k } - 273.15;
+            let tc = if tl_k > 273.15 {
+                tl_k
+            } else {
+                rep.liner_wall_temp_k
+            } - 273.15;
             liner_samples.push((43.0 + z1d, tc));
         }
     } else {
@@ -3090,12 +3100,9 @@ fn coupled_pack_seed_aliases(id: &str) -> Option<&'static [(&'static str, usize)
         "annular_swirl_spray_combustor_v1" => {
             Some(&[("orifice_r", 2), ("swirl_slot_r", 1), ("swirl_offset", 0)])
         }
-        "pilkington_float_bath_cvd_coater_v1" => Some(&[
-            ("h_sill", 0),
-            ("q_beam", 2),
-            ("p_h2", 3),
-            ("i_motor", 4),
-        ]),
+        "pilkington_float_bath_cvd_coater_v1" => {
+            Some(&[("h_sill", 0), ("q_beam", 2), ("p_h2", 3), ("i_motor", 4)])
+        }
         "solar_candle_ignition_v1" => Some(&[
             ("d_lens", 0),
             ("f_lens", 1),
@@ -3159,14 +3166,26 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
             let sys = RegenerativeCooledNozzleSystem::default();
             let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
-            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            let a = MonolithicSystemEngine::solve_and_analyze(
+                &sys,
+                &EngineConfig::default(),
+                &p,
+                &theta,
+            )
+            .ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "annular_swirl_spray_combustor_v1" => {
             let sys = AnnularSwirlSprayCombustorSystem::default();
             let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
-            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            let a = MonolithicSystemEngine::solve_and_analyze(
+                &sys,
+                &EngineConfig::default(),
+                &p,
+                &theta,
+            )
+            .ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "pilkington_float_bath_cvd_coater_v1" => {
@@ -3174,7 +3193,13 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
             let sys = crate::float_bath::FloatBathCoaterDesignSystem::new(case, 10);
             let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
-            let cfg = EngineConfig { dt_s: 3.0, num_bdf_steps: 1, max_newton_iters: 5, newton_tol: 1e-8, state_fd_eps: 1e-6 };
+            let cfg = EngineConfig {
+                dt_s: 3.0,
+                num_bdf_steps: 1,
+                max_newton_iters: 5,
+                newton_tol: 1e-8,
+                state_fd_eps: 1e-6,
+            };
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &cfg, &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
@@ -3182,7 +3207,13 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
             let sys = crate::candle_flame::SolarCandleIgnitionSystem;
             let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
-            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            let a = MonolithicSystemEngine::solve_and_analyze(
+                &sys,
+                &EngineConfig::default(),
+                &p,
+                &theta,
+            )
+            .ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "jwst_fastener_fixing_envelope_v1" => {
@@ -3196,21 +3227,35 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
             let mut theta = sys.nominal_epistemic_vector();
             if let Some((_, preload_n)) = lets.iter().find(|(n, _)| n == "preload_n") {
                 if let Some(mu_t) =
-                    crate::fixings::FastenerFixingSystem::infer_mu_thread_for_preload(&p, *preload_n)
+                    crate::fixings::FastenerFixingSystem::infer_mu_thread_for_preload(
+                        &p, *preload_n,
+                    )
                 {
                     if !theta.is_empty() {
                         theta[0] = mu_t;
                     }
                 }
             }
-            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            let a = MonolithicSystemEngine::solve_and_analyze(
+                &sys,
+                &EngineConfig::default(),
+                &p,
+                &theta,
+            )
+            .ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "deadcat_4in_gemini_antenna_v1" => {
             let sys = crate::antenna::DeadCatGeminiAntennaSystem::new();
             let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
-            let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
+            let a = MonolithicSystemEngine::solve_and_analyze(
+                &sys,
+                &EngineConfig::default(),
+                &p,
+                &theta,
+            )
+            .ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         _ => None,

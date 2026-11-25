@@ -4181,6 +4181,163 @@ function ResultsPanel() {
             );
           })()}
           {(() => {
+            const ch = lvl.meta.channel;
+            if (!ch) return null;
+            const st = ch.profile.stations ?? [];
+            const tMin = Math.min(...st.map((s) => Math.min(s.bulk_temp_c, s.wall_temp_c)), 0);
+            const tMax = Math.max(...st.map((s) => Math.max(s.bulk_temp_c, s.wall_temp_c)), tMin + 1);
+            const tSpan = Math.max(1e-6, tMax - tMin);
+            const energyOk = ch.energy_balance_rel_err <= 0.025;
+            return (
+              <div
+                data-testid="results-coupled-channel-card"
+                style={{
+                  margin: '6px 0',
+                  padding: '7px 9px',
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--line)',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)' }}>
+                    🌊 Coupled 1D↔3D Channel Fixed-Point Closure ({ch.profile.axis.toUpperCase()}-axis · {ch.profile.passage_mode ?? 'auto'})
+                  </span>
+                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span
+                      data-testid="results-channel-status-badge"
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        border: '1px solid var(--line)',
+                        color: ch.converged ? 'var(--ok)' : 'var(--warn)',
+                      }}
+                    >
+                      {ch.fixed_point
+                        ? ch.converged
+                          ? `✓ CONVERGED (${ch.iterations} iters · ΔT_w ${ch.final_wall_residual_c.toFixed(4)} °C)`
+                          : `⚠ ${ch.iterations} iters (ΔT_w ${ch.final_wall_residual_c.toFixed(3)} °C)`
+                        : 'ONE-SHOT'}
+                    </span>
+                    <span
+                      data-testid="results-channel-energy-badge"
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        border: '1px solid var(--line)',
+                        color: energyOk ? 'var(--ok)' : 'var(--warn)',
+                      }}
+                    >
+                      Q_1D {ch.q_1d_w.toFixed(1)} W ↔ Q_3D {ch.q_3d_w.toFixed(1)} W ({(ch.energy_balance_rel_err * 100).toFixed(2)}%)
+                    </span>
+                    <button
+                      type="button"
+                      class="btn small"
+                      data-testid="results-open-channel-modal"
+                      onClick={() => ui.set('channelProfileOpen', true)}
+                      style={{ fontSize: '10px', padding: '1px 6px', height: '20px' }}
+                    >
+                      Workbench
+                    </button>
+                  </div>
+                </div>
+                <div
+                  class="num"
+                  style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '10px', color: 'var(--text-2)' }}
+                >
+                  <span>Region: <b>{ch.region}</b></span>
+                  <span>Δp: <b>{(ch.profile.viscous_pressure_drop_mpa * 1e3).toFixed(3)} kPa</b></span>
+                  <span>T_b,out: <b>{ch.profile.outlet_temp_c.toFixed(2)} °C</b></span>
+                  <span>T_wall: <b>{ch.converged_wall_mean_c.toFixed(1)} °C</b> (max <b>{ch.converged_wall_max_c.toFixed(1)} °C</b>)</span>
+                  <span>Mean ⌀_h: <b>{ch.profile.mean_hydraulic_diameter_mm.toFixed(2)} mm</b></span>
+                  {ch.profile.mean_fill_rho != null && (
+                    <span>TPMS ρ_fill: <b>{ch.profile.mean_fill_rho.toFixed(3)}</b> (K = <b>{(ch.profile.mean_permeability_mm2 ?? 0).toFixed(4)} mm²</b>)</span>
+                  )}
+                  {ch.compliance_feedback && (
+                    <span>Max |δ_n|: <b>{ch.max_clearance_change_um.toFixed(2)} µm</b></span>
+                  )}
+                </div>
+                {st.length >= 2 && (
+                  <svg
+                    data-testid="results-channel-profile-svg"
+                    viewBox="0 0 360 92"
+                    style={{
+                      width: '100%',
+                      height: '86px',
+                      background: 'var(--bg)',
+                      border: '1px solid var(--line)',
+                      borderRadius: '4px',
+                    }}
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="#f97316"
+                      stroke-width="2"
+                      points={st
+                        .map((p, i) => {
+                          const x = 14 + (i / Math.max(1, st.length - 1)) * 332;
+                          const y = 78 - ((p.wall_temp_c - tMin) / tSpan) * 58;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                    <polyline
+                      fill="none"
+                      stroke="#38bdf8"
+                      stroke-width="1.8"
+                      stroke-dasharray="4 2"
+                      points={st
+                        .map((p, i) => {
+                          const x = 14 + (i / Math.max(1, st.length - 1)) * 332;
+                          const y = 78 - ((p.bulk_temp_c - tMin) / tSpan) * 58;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                    <text x="16" y="13" fill="currentColor" font-size="9" opacity="0.8">
+                      Orange: 3D T_wall(s) [{tMin.toFixed(1)}–{tMax.toFixed(1)} °C] · Dashed Cyan: 1D T_bulk(s)
+                    </text>
+                  </svg>
+                )}
+                {ch.residual_history.length > 0 && (
+                  <div style={{ overflowX: 'auto' }} data-testid="results-channel-iter-table">
+                    <table class="num" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9.5px' }}>
+                      <thead>
+                        <tr style={{ color: 'var(--text-2)', borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                          <th style={{ textAlign: 'left', padding: '2px 4px' }}>Iter</th>
+                          <th style={{ padding: '2px 4px' }}>max |ΔT_w|</th>
+                          <th style={{ padding: '2px 4px' }}>Aitken ω</th>
+                          <th style={{ padding: '2px 4px' }}>Q_1D (W)</th>
+                          <th style={{ padding: '2px 4px' }}>Q_3D (W)</th>
+                          <th style={{ padding: '2px 4px' }}>Δp (kPa)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ch.residual_history.map((it) => (
+                          <tr key={it.iter} style={{ borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                            <td style={{ textAlign: 'left', padding: '2px 4px', color: 'var(--text)' }}>#{it.iter}</td>
+                            <td style={{ padding: '2px 4px' }}>{it.max_wall_delta_c.toFixed(4)} °C</td>
+                            <td style={{ padding: '2px 4px' }}>{it.aitken_omega.toFixed(2)}</td>
+                            <td style={{ padding: '2px 4px' }}>{it.q_1d_w.toFixed(1)}</td>
+                            <td style={{ padding: '2px 4px' }}>{it.q_3d_w.toFixed(1)}</td>
+                            <td style={{ padding: '2px 4px' }}>{it.pressure_drop_kpa.toFixed(3)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {(() => {
             const litSheet = findMatchingLiterateSheet(store.doc.name);
             const isFluidOrCapillary =
               mode === 'flow_field' ||

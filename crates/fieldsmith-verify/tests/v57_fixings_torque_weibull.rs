@@ -44,9 +44,27 @@ fn v57_report() {
         })
         .collect();
     let fit = fit_failure_distribution(&rows, 1.0e-3);
-    r.check(Check::absolute("Weibull modulus m recovered", true_m, fit.weibull_modulus_m, "-", 1.0e-4));
-    r.check(Check::absolute("Weibull scale σ₀ recovered", true_sigma0, fit.weibull_scale_sigma0_mpa, "MPa", 1.0e-3));
-    r.check(Check::absolute("Weibull torque scale T₀ recovered", true_t0, fit.weibull_scale_t0_nm, "N·m", 1.0e-4));
+    r.check(Check::absolute(
+        "Weibull modulus m recovered",
+        true_m,
+        fit.weibull_modulus_m,
+        "-",
+        1.0e-4,
+    ));
+    r.check(Check::absolute(
+        "Weibull scale σ₀ recovered",
+        true_sigma0,
+        fit.weibull_scale_sigma0_mpa,
+        "MPa",
+        1.0e-3,
+    ));
+    r.check(Check::absolute(
+        "Weibull torque scale T₀ recovered",
+        true_t0,
+        fit.weibull_scale_t0_nm,
+        "N·m",
+        1.0e-4,
+    ));
     r.check(Check::absolute(
         "Weibull regression R² > 0.9999",
         1.0,
@@ -79,16 +97,50 @@ fn v57_report() {
         ..Default::default()
     };
     let benchmarks = evaluate_open_standard_benchmarks(&inp);
-    r.check(Check::absolute("Open-standard benchmarks evaluated", 4.0, benchmarks.len() as f64, "standards", 0.0));
+    r.check(Check::absolute(
+        "Open-standard benchmarks evaluated",
+        4.0,
+        benchmarks.len() as f64,
+        "standards",
+        0.0,
+    ));
     let b_h28 = &benchmarks[0];
-    r.check(Check::absolute("FED-STD-H28 metric stress area A_s", 8.78, b_h28.standard_value, "mm²", 0.01));
-    r.check(Check::absolute("FED-STD-H28 vs 60° triangle rederivation discrepancy", 0.0, b_h28.discrepancy_pct, "%", 1.0e-3));
-    r.check(Check::absolute("NASA-STD-5020B vs Motosh integral discrepancy", 0.0, benchmarks[1].discrepancy_pct, "%", 2.5));
-    r.check(Check::absolute("NIST/SEMATECH Weibull scale recovery discrepancy", 0.0, benchmarks[2].discrepancy_pct, "%", 0.5));
+    r.check(Check::absolute(
+        "FED-STD-H28 metric stress area A_s",
+        8.78,
+        b_h28.standard_value,
+        "mm²",
+        0.01,
+    ));
+    r.check(Check::absolute(
+        "FED-STD-H28 vs 60° triangle rederivation discrepancy",
+        0.0,
+        b_h28.discrepancy_pct,
+        "%",
+        1.0e-3,
+    ));
+    r.check(Check::absolute(
+        "NASA-STD-5020B vs Motosh integral discrepancy",
+        0.0,
+        benchmarks[1].discrepancy_pct,
+        "%",
+        2.5,
+    ));
+    r.check(Check::absolute(
+        "NIST/SEMATECH Weibull scale recovery discrepancy",
+        0.0,
+        benchmarks[2].discrepancy_pct,
+        "%",
+        0.5,
+    ));
     r.check(Check::absolute(
         "NASA-HDBK-7005 Sopwith first-thread Y₁ in (1.8, 3.2)",
         1.0,
-        if benchmarks[3].apriori_value > 1.8 && benchmarks[3].apriori_value < 3.2 { 1.0 } else { 0.0 },
+        if benchmarks[3].apriori_value > 1.8 && benchmarks[3].apriori_value < 3.2 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -139,28 +191,44 @@ fn v57_report() {
     r.check(Check::absolute(
         "PETG boss creep retention factor < 0.90",
         1.0,
-        if plastic_env.creep_retention_factor < 0.90 { 1.0 } else { 0.0 },
+        if plastic_env.creep_retention_factor < 0.90 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "AlSi10Mg metal T_max > 2.2× PETG T_max",
         1.0,
-        if metal_env.max_torque_nm > 2.2 * plastic_env.max_torque_nm { 1.0 } else { 0.0 },
+        if metal_env.max_torque_nm > 2.2 * plastic_env.max_torque_nm {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Higher vibration g-load raises T_min > 1.4×",
         1.0,
-        if high_vib_env.min_torque_nm > plastic_env.min_torque_nm * 1.4 { 1.0 } else { 0.0 },
+        if high_vib_env.min_torque_nm > plastic_env.min_torque_nm * 1.4 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "JWST P_f=1e-6 tightens SiC T_max < 0.65× P_f=1e-2",
         1.0,
-        if jwst_strict.max_torque_nm < jwst_loose.max_torque_nm * 0.65 { 1.0 } else { 0.0 },
+        if jwst_strict.max_torque_nm < jwst_loose.max_torque_nm * 0.65 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -219,12 +287,28 @@ fn v57_report() {
         &sys.nominal_epistemic_vector(),
     )
     .expect("solve 72-DOF FastenerFixingSystem");
-    r.check(Check::absolute("FastenerFixingSystem state DOFs", 72.0, res.state.len() as f64, "DOF", 0.0));
-    r.check(Check::absolute("Adjoint vs tangent max rel err", 0.0, res.adjoint_vs_tangent_max_rel_err, "rel", 1.0e-4));
+    r.check(Check::absolute(
+        "FastenerFixingSystem state DOFs",
+        72.0,
+        res.state.len() as f64,
+        "DOF",
+        0.0,
+    ));
+    r.check(Check::absolute(
+        "Adjoint vs tangent max rel err",
+        0.0,
+        res.adjoint_vs_tangent_max_rel_err,
+        "rel",
+        1.0e-4,
+    ));
     r.check(Check::absolute(
         "Conservation audits all pass",
         1.0,
-        if res.conservation_audits.iter().all(|a| a.passed()) { 1.0 } else { 0.0 },
+        if res.conservation_audits.iter().all(|a| a.passed()) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -248,7 +332,15 @@ fn v57_report() {
     r.check(Check::absolute(
         "MCP insert_fixing envelope T_max > 0.5 N·m",
         1.0,
-        if payload["fixing"]["envelope"]["max_torque_nm"].as_f64().unwrap() > 0.5 { 1.0 } else { 0.0 },
+        if payload["fixing"]["envelope"]["max_torque_nm"]
+            .as_f64()
+            .unwrap()
+            > 0.5
+        {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -263,10 +355,17 @@ fn v57_report() {
              NIST Weibull recovery {:.3} %. All {} catalogue fixings auto-tap, validate and \
              round-trip; the 72-DOF monolithic fastener system and MCP insert_fixing / \
              solve_coupled_system round-trip pass.",
-            fit.weibull_modulus_m, fit.weibull_scale_sigma0_mpa, fit.weibull_scale_t0_nm, fit.weibull_r2,
-            plastic_env.max_torque_nm, metal_env.max_torque_nm,
-            jwst_strict.max_torque_nm, jwst_loose.max_torque_nm,
-            b_h28.standard_value, benchmarks[1].discrepancy_pct, benchmarks[2].discrepancy_pct,
+            fit.weibull_modulus_m,
+            fit.weibull_scale_sigma0_mpa,
+            fit.weibull_scale_t0_nm,
+            fit.weibull_r2,
+            plastic_env.max_torque_nm,
+            metal_env.max_torque_nm,
+            jwst_strict.max_torque_nm,
+            jwst_loose.max_torque_nm,
+            b_h28.standard_value,
+            benchmarks[1].discrepancy_pct,
+            benchmarks[2].discrepancy_pct,
             ok_kinds as usize,
         ),
     );

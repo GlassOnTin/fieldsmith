@@ -23,8 +23,7 @@ use fieldsmith_solve::machine::{
 };
 use fieldsmith_verify::{Check, Report};
 
-const SURFACING_OP1B: &str =
-    include_str!("../examples/fixtures/duet_6061_surfacing_op1b.gcode");
+const SURFACING_OP1B: &str = include_str!("../examples/fixtures/duet_6061_surfacing_op1b.gcode");
 const FINISH_OP1C: &str = include_str!("../examples/fixtures/duet_6061_finish_op1c.gcode");
 
 #[test]
@@ -69,7 +68,16 @@ fn v82_report() {
     // 2. Pass 2 zig-zag surfacing (`op1b`, 0.30 mm DOC, 11,000 RPM, 5.5 mm stepover)
     let tool = duet_6061_surfacing_tool();
     let cut_rough = duet_6061_surfacing_cutting();
-    let surf = compensate(&plant, &tool, &cut_rough, SURFACING_OP1B, 0.15, 21, 21, None);
+    let surf = compensate(
+        &plant,
+        &tool,
+        &cut_rough,
+        SURFACING_OP1B,
+        0.15,
+        21,
+        21,
+        None,
+    );
 
     r.check(Check::absolute(
         "Tooth-passing frequency at 11,000 RPM x 3 flutes",
@@ -89,7 +97,10 @@ fn v82_report() {
         "Row 1 slot-ramp exceeds regenerative chatter limit (U_chat >= 1.0x)",
         1.0,
         if surf.engagement.max_chatter_risk >= 1.0
-            && surf.points.iter().any(|p| p.cut_mode == CutMode::SlotRamp && p.chatter_risk >= 1.0)
+            && surf
+                .points
+                .iter()
+                .any(|p| p.cut_mode == CutMode::SlotRamp && p.chatter_risk >= 1.0)
         {
             1.0
         } else {

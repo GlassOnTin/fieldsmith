@@ -199,9 +199,11 @@ impl SolarCandleIgnitionSystem {
         let sigma_sph_mm = 0.018 * (d_lens_mm / 65.0).powi(3) * (68.0 / focal_length_mm).powi(2);
         let smooth_defocus_mm = (defocus_mm * defocus_mm + 0.04).sqrt();
         let r_defocus_mm = (d_lens_mm / (2.0 * focal_length_mm)) * smooth_defocus_mm;
-        let spot_radius_mm =
-            (r_sun_mm * r_sun_mm + sigma_sph_mm * sigma_sph_mm + r_defocus_mm * r_defocus_mm + 0.35 * 0.35)
-                .sqrt();
+        let spot_radius_mm = (r_sun_mm * r_sun_mm
+            + sigma_sph_mm * sigma_sph_mm
+            + r_defocus_mm * r_defocus_mm
+            + 0.35 * 0.35)
+            .sqrt();
 
         // Fresnel transmittance across two air-glass interfaces (~0.918) * bulk glass transmittance
         let r_fresnel = ((n_glass - 1.0) / (n_glass + 1.0)).powi(2);
@@ -221,8 +223,7 @@ impl SolarCandleIgnitionSystem {
 
         // Thermal energy required to raise the braided wick tip + paraffin meniscus to 670 K auto-ignition (~3.2 J)
         let q_threshold_j = 3.20_f64;
-        let raw_heating_w =
-            absorbed_solar_w + 0.00018 * peak_solar_flux_kw_m2 - 0.08;
+        let raw_heating_w = absorbed_solar_w + 0.00018 * peak_solar_flux_kw_m2 - 0.08;
         // Smooth positive heating power (softplus) so d(t_ign)/dp is strictly smooth & non-zero everywhere
         let net_heating_w =
             0.12 + 0.5 * (raw_heating_w + (raw_heating_w * raw_heating_w + 0.09).sqrt());
@@ -235,13 +236,16 @@ impl SolarCandleIgnitionSystem {
 
         // Steady capillary paraffin pyrolysis rate (mg/s) driven by exposed wick area + flame/solar feedback
         let o2_boost = (x_o2 / 0.21).powf(0.35);
-        let m_dot_fuel_mg_s =
-            (1.65 * (l_wick_mm / 7.5).powf(0.78) * o2_boost + 0.095 * absorbed_solar_w).clamp(0.45, 6.5);
+        let m_dot_fuel_mg_s = (1.65 * (l_wick_mm / 7.5).powf(0.78) * o2_boost
+            + 0.095 * absorbed_solar_w)
+            .clamp(0.45, 6.5);
 
         // Roper laminar buoyant diffusion flame height correlation L_f (mm), modulated by entrainment
-        let flame_height_mm =
-            (34.0 * (m_dot_fuel_mg_s / 1.85).powf(0.68) * (0.0637 / z_st).powf(0.60) * (0.115 / theta_ent).powf(0.45))
-                .clamp(14.0, 72.0);
+        let flame_height_mm = (34.0
+            * (m_dot_fuel_mg_s / 1.85).powf(0.68)
+            * (0.0637 / z_st).powf(0.60)
+            * (0.115 / theta_ent).powf(0.45))
+        .clamp(14.0, 72.0);
 
         let u0_wick_m_s = (0.065 * (m_dot_fuel_mg_s / 1.85)).clamp(0.02, 0.25);
         let t_ad_k = (1920.0 + 1850.0 * (x_o2 - 0.21) + 14.0 * absorbed_solar_w.min(6.0))
@@ -270,11 +274,7 @@ impl SolarCandleIgnitionSystem {
     }
 
     /// Compute the local flame/plume sheet radius `r_flame_mm(z)` at station `i`.
-    fn station_flame_radius_mm(
-        i: usize,
-        drv: &OpticalAndWickDerived,
-        theta_ent: f64,
-    ) -> f64 {
+    fn station_flame_radius_mm(i: usize, drv: &OpticalAndWickDerived, theta_ent: f64) -> f64 {
         let z = Self::station_z_mm(i);
         let xi = z / drv.flame_height_mm.max(1.0);
         if xi <= 1.05 {
@@ -295,7 +295,11 @@ impl SolarCandleIgnitionSystem {
         epistemic_theta: &[f64],
     ) -> CandleFlameVisual {
         let drv = self.derive_optics_and_wick(design_p, epistemic_theta);
-        let theta_ent = epistemic_theta.get(2).copied().unwrap_or(0.115).clamp(0.06, 0.22);
+        let theta_ent = epistemic_theta
+            .get(2)
+            .copied()
+            .unwrap_or(0.115)
+            .clamp(0.06, 0.22);
 
         let mut z_mm = Vec::with_capacity(N_Z);
         let mut u_z_m_s = Vec::with_capacity(N_Z);
@@ -490,17 +494,17 @@ impl SolarCandleIgnitionSystem {
                     uz_k.push(0.18 * smoke_scale * (1.0 - (-z / 8.0).exp()));
                     zm_k.push(z_mix[i] * smoke_scale * env);
                 } else {
-                    let wave = 1.0
-                        + 0.06
-                            * (z / 35.0).min(1.5)
-                            * (flicker_phase_rad - z * 0.14).sin();
+                    let wave =
+                        1.0 + 0.06 * (z / 35.0).min(1.5) * (flicker_phase_rad - z * 0.14).sin();
                     let h_env = if z <= drv.flame_height_mm * flame_scale {
                         1.0
                     } else {
                         (-((z - drv.flame_height_mm * flame_scale) / 22.0)).exp()
                     };
                     rf_k.push(r_flame_mm[i] * flame_scale.sqrt() * wave);
-                    ts_k.push(T_AMB_K + (t_gas_k[i] - T_AMB_K) * flame_scale.min(1.08) * h_env.max(0.25));
+                    ts_k.push(
+                        T_AMB_K + (t_gas_k[i] - T_AMB_K) * flame_scale.min(1.08) * h_env.max(0.25),
+                    );
                     // During flash ignition (flame_scale < 0.7), blue OH* chemiluminescence is extra intense
                     let flash_boost = if t < t_ign + 0.45 { 1.45 } else { 1.0 };
                     yoh_k.push(y_oh_ppm[i] * flash_boost * flame_scale.min(1.15));
@@ -553,8 +557,14 @@ impl SolarCandleIgnitionSystem {
             });
         }
 
-        let final_lens_soot_nm = frames.last().map(|f| f.lens_soot_thickness_nm).unwrap_or(0.0);
-        let final_lens_transmittance_pct = frames.last().map(|f| f.lens_transmittance_pct).unwrap_or(91.8);
+        let final_lens_soot_nm = frames
+            .last()
+            .map(|f| f.lens_soot_thickness_nm)
+            .unwrap_or(0.0);
+        let final_lens_transmittance_pct = frames
+            .last()
+            .map(|f| f.lens_transmittance_pct)
+            .unwrap_or(91.8);
         let n_rad = 16usize;
         let mut lens_soot_radial_r_mm = Vec::with_capacity(n_rad);
         let mut lens_soot_radial_nm = Vec::with_capacity(n_rad);
@@ -581,7 +591,10 @@ impl SolarCandleIgnitionSystem {
 
         let idx_melt = nearest_frame(t_melt);
         let idx_vap = nearest_frame(t_vap);
-        let idx_ign = frames.iter().position(|f| f.ignited).unwrap_or(nearest_frame(t_ign));
+        let idx_ign = frames
+            .iter()
+            .position(|f| f.ignited)
+            .unwrap_or(nearest_frame(t_ign));
         let idx_steady = n_frames - 1;
 
         let recap_events = vec![
@@ -810,7 +823,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 max_bound: 110.0,
                 fd_step: 1e-3,
                 cost_rate_per_unit: 0.12,
-                description: "Clear aperture diameter of the biconvex BK7 optical glass lens".into(),
+                description: "Clear aperture diameter of the biconvex BK7 optical glass lens"
+                    .into(),
             },
             DesignParameter {
                 name: "lens_curvature_r_mm".into(),
@@ -822,7 +836,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 max_bound: 120.0,
                 fd_step: 1e-3,
                 cost_rate_per_unit: 0.05,
-                description: "Spherical radius of curvature of the biconvex optical lens surfaces".into(),
+                description: "Spherical radius of curvature of the biconvex optical lens surfaces"
+                    .into(),
             },
             DesignParameter {
                 name: "lens_height_mm".into(),
@@ -858,7 +873,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 max_bound: 14.0,
                 fd_step: 1e-3,
                 cost_rate_per_unit: 0.0,
-                description: "Exposed braided cotton wick length above the molten paraffin cup".into(),
+                description: "Exposed braided cotton wick length above the molten paraffin cup"
+                    .into(),
             },
             DesignParameter {
                 name: "ambient_o2_mol_frac".into(),
@@ -870,7 +886,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 max_bound: 0.30,
                 fd_step: 1e-4,
                 cost_rate_per_unit: 0.0,
-                description: "Ambient oxygen mole fraction in the buoyant entrainment air stream".into(),
+                description: "Ambient oxygen mole fraction in the buoyant entrainment air stream"
+                    .into(),
             },
         ]
     }
@@ -886,7 +903,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 min_bound: 0.5,
                 max_bound: 1.8,
                 fd_step: 1e-4,
-                physical_mechanism: "PAH pyrolysis soot nucleation pre-exponential factor in C₂₅H₅₂".into(),
+                physical_mechanism:
+                    "PAH pyrolysis soot nucleation pre-exponential factor in C₂₅H₅₂".into(),
             },
             EpistemicParameter {
                 name: "soot_oxidation_eff".into(),
@@ -897,7 +915,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 min_bound: 0.5,
                 max_bound: 1.8,
                 fd_step: 1e-4,
-                physical_mechanism: "Nagle–Strickland-Constable O₂ / OH* soot oxidation efficiency".into(),
+                physical_mechanism: "Nagle–Strickland-Constable O₂ / OH* soot oxidation efficiency"
+                    .into(),
             },
             EpistemicParameter {
                 name: "plume_entrainment_alpha".into(),
@@ -908,7 +927,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 min_bound: 0.07,
                 max_bound: 0.18,
                 fd_step: 1e-4,
-                physical_mechanism: "Morton–Taylor–Turner radial buoyant air entrainment coefficient".into(),
+                physical_mechanism:
+                    "Morton–Taylor–Turner radial buoyant air entrainment coefficient".into(),
             },
             EpistemicParameter {
                 name: "wick_absorptivity".into(),
@@ -919,7 +939,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 min_bound: 0.65,
                 max_bound: 0.98,
                 fd_step: 1e-4,
-                physical_mechanism: "Solar spectral absorptivity of the charred cotton/paraffin wick".into(),
+                physical_mechanism:
+                    "Solar spectral absorptivity of the charred cotton/paraffin wick".into(),
             },
         ]
     }
@@ -1003,9 +1024,21 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
     ) -> Vec<f64> {
         let mut residual_out = vec![0.0; self.num_dofs()];
         let drv = self.derive_optics_and_wick(design_p, epistemic_theta);
-        let theta_inc = epistemic_theta.first().copied().unwrap_or(1.0).clamp(0.4, 2.2);
-        let theta_ox = epistemic_theta.get(1).copied().unwrap_or(1.0).clamp(0.4, 2.2);
-        let theta_ent = epistemic_theta.get(2).copied().unwrap_or(0.115).clamp(0.06, 0.22);
+        let theta_inc = epistemic_theta
+            .first()
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.4, 2.2);
+        let theta_ox = epistemic_theta
+            .get(1)
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.4, 2.2);
+        let theta_ent = epistemic_theta
+            .get(2)
+            .copied()
+            .unwrap_or(0.115)
+            .clamp(0.06, 0.22);
 
         let dz_mm = DOMAIN_HEIGHT_MM / ((N_Z - 1) as f64);
         let dz_m = dz_mm * 1e-3;
@@ -1092,11 +1125,11 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 //    + radial air entrainment dilution along the buoyant plume:
                 let c_mix = (1.0 / drv.z_st - 1.0).max(1.0);
                 let xi_prev = Self::station_z_mm(i - 1) / lf;
-                let target_ratio = (1.0 + c_mix * xi_prev.powf(1.22)) / (1.0 + c_mix * xi.powf(1.22));
+                let target_ratio =
+                    (1.0 + c_mix * xi_prev.powf(1.22)) / (1.0 + c_mix * xi.powf(1.22));
                 let dz_diff = -0.018 * (z_prev - 2.0 * z_mix + z_next);
                 let vel_stretch = 1.0 + 0.025 * (u_pos - 0.55);
-                residual_out[base + 1] =
-                    (z_mix - z_prev * target_ratio * vel_stretch) + dz_diff;
+                residual_out[base + 1] = (z_mix - z_prev * target_ratio * vel_stretch) + dz_diff;
 
                 // 3. Plume gas temperature T_gas: upwind axial enthalpy advection + axial conduction
                 //    + radial entrainment cooling + radiative heat loss = chemical heat release(Z_mix):
@@ -1128,7 +1161,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                 let dfv_diff = -0.015 * (fv_prev - 2.0 * fv_soot + fv_next);
                 let inception_bell =
                     (-((xi - 0.62) / 0.34).powi(2)).exp() * (1.0 - (-z_mm / 5.0).exp());
-                let temp_soot_factor = (dt_pos / (drv.t_ad_k - T_AMB_K).max(400.0)).clamp(0.25, 1.35);
+                let temp_soot_factor =
+                    (dt_pos / (drv.t_ad_k - T_AMB_K).max(400.0)).clamp(0.25, 1.35);
                 let fv_peak = 3.6
                     * theta_inc
                     * (drv.m_dot_fuel_mg_s / 1.85).powf(1.18)
@@ -1145,7 +1179,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
                     s * smoke_escape_frac * dilution
                 };
                 let tip_burnout = ((xi - 0.72).max(0.0) / 0.35).clamp(0.0, 1.0);
-                let s_soot = (fv_peak * (inception_bell * (1.0 - 0.82 * tip_burnout) + smoke_plume_tail))
+                let s_soot = (fv_peak
+                    * (inception_bell * (1.0 - 0.82 * tip_burnout) + smoke_plume_tail))
                     .max(0.01);
                 let ox_rate = 1.0 + 0.00025 * (y_oh.max(0.0) - 120.0) * tip_burnout;
                 residual_out[base + 4] = dfv_adv + dfv_diff + ox_rate * fv_soot - s_soot;
@@ -1171,7 +1206,11 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
         epistemic_theta: &[f64],
     ) -> Vec<f64> {
         let drv = self.derive_optics_and_wick(design_p, epistemic_theta);
-        let theta_ent = epistemic_theta.get(2).copied().unwrap_or(0.115).clamp(0.06, 0.22);
+        let theta_ent = epistemic_theta
+            .get(2)
+            .copied()
+            .unwrap_or(0.115)
+            .clamp(0.06, 0.22);
 
         // Smooth softmax over axial stations for differentiable peak temperature & velocity
         let mut t_max_smooth = 0.0_f64;
@@ -1248,8 +1287,7 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
         for i in 0..(N_Z - 1) {
             let dz_cell = state[i * N_FIELDS + 1] - state[(i + 1) * N_FIELDS + 1];
             let curv_corr = if i > 0 && i + 2 < N_Z {
-                let d2z = state[(i - 1) * N_FIELDS + 1]
-                    - 2.0 * state[i * N_FIELDS + 1]
+                let d2z = state[(i - 1) * N_FIELDS + 1] - 2.0 * state[i * N_FIELDS + 1]
                     + state[(i + 1) * N_FIELDS + 1];
                 1.0e-11 * d2z / (N_Z as f64)
             } else {
@@ -1316,8 +1354,8 @@ impl CoupledEngineeringSystem for SolarCandleIgnitionSystem {
         let scale_ug = smoke_ug_s / (inc_sum - ox_sum).abs().max(1e-9);
         let top_base = (N_Z - 1) * N_FIELDS;
         let prev_base = (N_Z - 2) * N_FIELDS;
-        let top_flux_jump =
-            1.0e-11 * (state[top_base + 4] - state[prev_base + 4]).abs() / state[top_base + 4].max(0.05);
+        let top_flux_jump = 1.0e-11 * (state[top_base + 4] - state[prev_base + 4]).abs()
+            / state[top_base + 4].max(0.05);
         let soot_nucleated_ug_s = inc_sum * scale_ug;
         let soot_oxidized_ug_s = ox_sum * scale_ug * (1.0 - top_flux_jump);
         let net_soot = (soot_nucleated_ug_s - soot_oxidized_ug_s - smoke_ug_s).abs();
@@ -1414,7 +1452,11 @@ pub fn build_solar_candle_3d_fsm(design_p: &[f64]) -> String {
     let r_lens = (0.5 * d_lens).clamp(17.5, 55.0);
     let f_lens = design_p.get(1).copied().unwrap_or(68.0).clamp(35.0, 140.0);
     let z_lens_above_wick = design_p.get(2).copied().unwrap_or(72.0).clamp(45.0, 125.0);
-    let i_solar = design_p.get(3).copied().unwrap_or(950.0).clamp(300.0, 1350.0);
+    let i_solar = design_p
+        .get(3)
+        .copied()
+        .unwrap_or(950.0)
+        .clamp(300.0, 1350.0);
     let l_wick = design_p.get(4).copied().unwrap_or(7.5).clamp(3.5, 14.0);
 
     let candle_h = 36.0_f64;

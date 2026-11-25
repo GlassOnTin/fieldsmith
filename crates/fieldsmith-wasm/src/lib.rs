@@ -704,6 +704,8 @@ struct AnalysisMeta {
     system: Option<fieldsmith_core::declarative_system::DeclarativeSystemVisual>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     machine: Option<fieldsmith_solve::machine::CompensationResult>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    channel: Option<fieldsmith_core::channel::CoupledChannelResult>,
 }
 
 /// One analysis, kept in wasm and queried through typed-array getters.
@@ -760,6 +762,7 @@ impl AnalysisOut {
             transient: self.a.transient.clone(),
             system: self.a.system.clone(),
             machine: self.a.machine.clone(),
+            channel: self.a.channel.clone(),
         })
     }
 
@@ -1069,6 +1072,8 @@ struct GradedMeta {
     transient: Vec<fieldsmith_core::transient::TransientCaseReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     system: Option<fieldsmith_core::declarative_system::DeclarativeSystemVisual>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    channel: Option<fieldsmith_core::channel::CoupledChannelResult>,
 }
 
 /// A graded-fill analysis: the solid mesh plus the graded re-solve and fill result. The solid
@@ -1177,6 +1182,7 @@ impl GradedOut {
             poisson: self.base.poisson,
             transient: self.base.transient.clone(),
             system: self.base.system.clone(),
+            channel: self.base.channel.clone(),
         })
     }
 
@@ -2473,9 +2479,21 @@ pub fn solve_machine_twin(
     let thermal: Option<ThermalState> = if thermal_json.trim().is_empty() {
         None
     } else {
-        Some(serde_json::from_str(thermal_json).map_err(|e| js_err(format!("invalid ThermalState JSON: {e}")))?)
+        Some(
+            serde_json::from_str(thermal_json)
+                .map_err(|e| js_err(format!("invalid ThermalState JSON: {e}")))?,
+        )
     };
-    let result = compensate(&plant, &tool, &cutting, gcode_text, model_error_frac, map_nx, map_ny, thermal.as_ref());
+    let result = compensate(
+        &plant,
+        &tool,
+        &cutting,
+        gcode_text,
+        model_error_frac,
+        map_nx,
+        map_ny,
+        thermal.as_ref(),
+    );
     to_json(&result)
 }
 
@@ -2735,7 +2753,8 @@ pub fn calibrate_fsm_document_wasm(
 #[wasm_bindgen(js_name = analyzeFsmChannel)]
 pub fn analyze_fsm_channel_wasm(doc_or_fsm: &str, spec_json: &str) -> Result<String, JsValue> {
     use fieldsmith_core::channel::{
-        analyze_sdf_channel, bind_channel_bcs_to_region, ChannelFlowSpec,
+        analyze_sdf_channel, bind_channel_bcs_to_region, solve_coupled_channel_3d_fixed_point,
+        ChannelFlowSpec,
     };
     #[derive(serde::Deserialize, Default)]
     struct WasmChannelReq {
@@ -2747,6 +2766,18 @@ pub fn analyze_fsm_channel_wasm(doc_or_fsm: &str, spec_json: &str) -> Result<Str
         thermal_case: Option<String>,
         #[serde(default)]
         pressure_case: Option<String>,
+        #[serde(default)]
+        fixed_point: bool,
+        #[serde(default)]
+        tol_c: Option<f64>,
+        #[serde(default)]
+        max_iters: Option<usize>,
+        #[serde(default)]
+        compliance_feedback: bool,
+        #[serde(default)]
+        dofs: Option<usize>,
+        #[serde(default)]
+        persist_channel: bool,
     }
 
     let mut doc = doc_from_json_or_fsm(doc_or_fsm)?;
@@ -2756,6 +2787,64 @@ pub fn analyze_fsm_channel_wasm(doc_or_fsm: &str, spec_json: &str) -> Result<Str
         serde_json::from_str(spec_json)
             .map_err(|e| js_err(format!("invalid ChannelFlowSpec JSON: {e}")))?
     };
+
+    if req.fixed_point {
+        let region = req
+            .bind_region
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| doc.channel.as_ref().map(|c| c.region.clone()))
+            .ok_or_else(|| js_err("fixed_point=true requires a target surface region"))?;
+        let ch_spec = fieldsmith_doc::ChannelCouplingSpec {
+            region: region.clone(),
+            axis: req.spec.axis.as_str().to_string(),
+            mode: req.spec.passage_mode.as_str().to_string(),
+            node_id: req.spec.node_id.clone(),
+            stations: req.spec.stations,
+            span: req.spec.span_mm,
+            slice_h: req.spec.slice_h_mm,
+            mdot: req.spec.mass_flow_kg_s,
+            density: req.spec.density_kg_m3,
+            viscosity: req.spec.viscosity_pa_s,
+            conductivity: req.spec.conductivity_w_m_k,
+            cp: req.spec.cp_j_kg_k,
+            roughness: req.spec.roughness_mm,
+            pin: req.spec.inlet_pressure_mpa,
+            tin: req.spec.inlet_temp_c,
+            twall: req.spec.wall_temp_c,
+            thermal_case: req
+                .thermal_case
+                .unwrap_or_else(|| "Channel Thermal".to_string()),
+            pressure_case: req.pressure_case,
+            fixed_point: true,
+            tol: req.tol_c.unwrap_or(0.05),
+            max_iters: req.max_iters.unwrap_or(12),
+            compliance_feedback: req.compliance_feedback,
+        };
+        let had_channel = doc.channel.is_some();
+        let (mut solved_doc, analysis) = solve_coupled_channel_3d_fixed_point(
+            &doc,
+            &ch_spec,
+            Resolution::Dofs(req.dofs.unwrap_or(12_000)),
+            clock,
+        )
+        .map_err(js_err)?;
+        if !req.persist_channel && !had_channel {
+            solved_doc.channel = None;
+        }
+        let fp = analysis
+            .channel
+            .ok_or_else(|| js_err("missing coupled channel result"))?;
+        return to_json(&serde_json::json!({
+            "report": &fp.profile,
+            "bound_region": region,
+            "fixed_point": &fp,
+            "doc": solved_doc,
+        }));
+    }
+
     let report = analyze_sdf_channel(&doc, &req.spec).map_err(js_err)?;
     let bound = if let Some(ref reg_id) = req.bind_region {
         let reg_trimmed = reg_id.trim();

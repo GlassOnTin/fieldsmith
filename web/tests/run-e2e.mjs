@@ -61,6 +61,7 @@ import { sketchstartTest } from './sketchstart.mjs';
 import { sketchcutTest } from './sketchcut.mjs';
 import { machinetwinTest } from './machinetwin.mjs';
 import { exokeyclampTest } from './exokeyclamp.mjs';
+import { channelfpTest } from './channelfp.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -361,6 +362,11 @@ try {
   if (!only || only === 'exokeyclamp') {
     const ok = await exokeyclampTest(browser, url, { screens, docsDir });
     console.log(`exokeyclamp test ${ok ? 'PASS' : 'FAIL'}`);
+    if (!ok) failed = true;
+  }
+  if (!only || only === 'channelfp') {
+    const ok = await channelfpTest(browser, url, { screens, docsDir });
+    console.log(`channelfp test ${ok ? 'PASS' : 'FAIL'}`);
     if (!ok) failed = true;
   }
 } catch (e) {

@@ -143,8 +143,9 @@ class MainActivity : Activity() {
         }
     }
 
-    /// Map a `fieldsmith://machine-twin/<preset>` deep link (mirrors the ui:// resource pattern) to
-    /// the loopback web URL with the `?machine-twin=<preset>` query param the web app understands.
+    /// Map `fieldsmith://machine-twin/<preset>` and `fieldsmith://example/<slug>` deep links
+    /// (e.g. `fieldsmith://example/coupled-channel-fixed-point`, `fieldsmith://example/exokey-clamp`)
+    /// to the loopback web URL with the `?machine-twin=<preset>` or `?example=<slug>` query param.
     /// Any other intent loads the app root. (No https app-link: it needs a project-owned domain +
     /// assetlinks.json; see AndroidManifest.xml.)
     private fun urlForIntent(intent: Intent?): String {

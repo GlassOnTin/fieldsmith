@@ -29,8 +29,14 @@ pub fn resolve_plant(spec: &MachineSpec) -> Result<MachinePlant, String> {
 
 fn resolve_tool(spec: &MachineSpec) -> Result<ToolModel, String> {
     match &spec.tool_json {
-        Some(json) => serde_json::from_str(json).map_err(|e| format!("invalid machine tool JSON: {e}")),
-        None if matches!(spec.preset.as_str(), "duet_6061_surfacing" | "duet_6061_finish") => {
+        Some(json) => {
+            serde_json::from_str(json).map_err(|e| format!("invalid machine tool JSON: {e}"))
+        }
+        None if matches!(
+            spec.preset.as_str(),
+            "duet_6061_surfacing" | "duet_6061_finish"
+        ) =>
+        {
             Ok(duet_6061_surfacing_tool())
         }
         None => Ok(ToolModel::default()),
@@ -39,7 +45,9 @@ fn resolve_tool(spec: &MachineSpec) -> Result<ToolModel, String> {
 
 fn resolve_cutting(spec: &MachineSpec) -> Result<Cutting, String> {
     match &spec.cutting_json {
-        Some(json) => serde_json::from_str(json).map_err(|e| format!("invalid machine cutting JSON: {e}")),
+        Some(json) => {
+            serde_json::from_str(json).map_err(|e| format!("invalid machine cutting JSON: {e}"))
+        }
         None if spec.preset == "duet_6061_surfacing" => Ok(duet_6061_surfacing_cutting()),
         None if spec.preset == "duet_6061_finish" => Ok(duet_6061_finish_cutting()),
         None => Ok(Cutting::default()),

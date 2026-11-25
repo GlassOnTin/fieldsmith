@@ -273,6 +273,33 @@ export interface Document {
   sketch_features?: SketchFeatureBinding[];
   /** Optional composable declarative 0D/1D coupled-equation block (`system <id> ... { ... }`). */
   system_block?: DeclarativeSystem | null;
+  /** Optional 1D SDF / graded-TPMS channel <-> 3D P2 thermo-elastic coupling specification (`channel ...`). */
+  channel?: ChannelCouplingSpec | null;
+}
+
+export interface ChannelCouplingSpec {
+  region: string;
+  axis: 'x' | 'y' | 'z' | 'r';
+  mode: 'auto' | 'interior_void' | 'solid_core' | 'porous_fill';
+  node_id?: string | null;
+  stations: number;
+  span?: [number, number] | null;
+  slice_h?: number | null;
+  mdot: number;
+  density: number;
+  viscosity: number;
+  conductivity: number;
+  cp: number;
+  roughness: number;
+  pin: number;
+  tin: number;
+  twall: number;
+  thermal_case: string;
+  pressure_case?: string | null;
+  fixed_point: boolean;
+  tol: number;
+  max_iters: number;
+  compliance_feedback?: boolean;
 }
 
 // ---- Declarative 0D/1D Coupled-Equation System (`system <id> { ... }`) --------------

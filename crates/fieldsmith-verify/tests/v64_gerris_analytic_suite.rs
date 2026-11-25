@@ -72,14 +72,22 @@ fn v64_report() {
     r.check(Check::absolute(
         "A18 stator housing stress σ_vm ≥ 0.10 MPa (@assert)",
         1.0,
-        if case.solve.converged && case.max_vm_elem >= 0.10 { 1.0 } else { 0.0 },
+        if case.solve.converged && case.max_vm_elem >= 0.10 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "A18 stator wall displacement |u|_max ≥ 1e-6 mm (@assert)",
         1.0,
-        if case.max_displacement >= 1e-6 { 1.0 } else { 0.0 },
+        if case.max_displacement >= 1e-6 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -95,8 +103,11 @@ fn v64_report() {
              SDF shear, Taylor–Green energy decay and Thacker parabolic-basin slosh period. \
              The A17/A18 .fsm sheets validate and the A18 stator solves at 25 k DOF with \
              σ_vm = {:.4} MPa and |u|_max = {:.3e} mm.",
-            suite.passed_tests, suite.total_tests, suite.max_rel_error_pct,
-            case.max_vm_elem, case.max_displacement,
+            suite.passed_tests,
+            suite.total_tests,
+            suite.max_rel_error_pct,
+            case.max_vm_elem,
+            case.max_displacement,
         ),
     );
     r.section(

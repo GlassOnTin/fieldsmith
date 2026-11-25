@@ -1,8 +1,9 @@
-// General 1D SDF Internal Channel Flow & Convection BC Operator Modal.
-// Evaluates cross-sectional area A(s), wetted perimeter P_w(s), hydraulic diameter D_h(s),
-// Darcy–Weisbach + Swamee–Jain pressure march p(s), and Gnielinski Nusselt / film coefficient
-// h_conv(s) directly from ANY 3D .fsm implicit geometry, then binds Convection & Pressure BCs
-// onto a selected .fsm surface region.
+// Unified 1D SDF & Graded-TPMS Channel Flow + Aitken 3D-FEA Fixed-Point Coupling Modal.
+// Evaluates cross-sectional area A(s), wetted perimeter P_w(s), hydraulic diameter ⌀_h(s),
+// graded-TPMS porous core properties (ρ_fill, K, β, a_wet), Darcy–Weisbach / Darcy–Forchheimer
+// pressure march p(s), and Gnielinski / TPMS film h_conv(s) directly from any 3D .fsm implicit
+// geometry across X/Y/Z/R axes, and either binds one-shot BCs or converges the full 3D-FEA <-> 1D
+// Aitken Δ² fixed-point loop.
 
 import { useEffect, useState } from 'preact/hooks';
 import { store } from '../doc/store';
@@ -10,7 +11,9 @@ import {
   analyzeFsmChannel,
   type ChannelFlowSpec,
   type ChannelProfileReport,
+  type CoupledChannelResult,
 } from '../doc/wasm';
+import { analysis } from './analysis';
 import { NumberInput, Seg } from './fields';
 import { ui, useApp } from './ui';
 
@@ -62,8 +65,10 @@ export function ChannelProfileModal() {
   useApp();
   const isOpen = Boolean(ui.channelProfileOpen);
 
-  const [axis, setAxis] = useState<'x' | 'y' | 'z'>('z');
-  const [passageMode, setPassageMode] = useState<'auto' | 'interior_void' | 'solid_core'>('auto');
+  const [axis, setAxis] = useState<'x' | 'y' | 'z' | 'r'>('z');
+  const [passageMode, setPassageMode] = useState<
+    'auto' | 'interior_void' | 'solid_core' | 'porous_fill'
+  >('auto');
   const [nodeId, setNodeId] = useState<string>('');
   const [stations, setStations] = useState<number>(16);
   const [massFlow, setMassFlow] = useState<number>(0.15);
@@ -76,30 +81,21 @@ export function ChannelProfileModal() {
   const [inletTemp, setInletTemp] = useState<number>(25.0);
   const [wallTemp, setWallTemp] = useState<number>(120.0);
   const [targetRegion, setTargetRegion] = useState<string>('');
+  const [thermalCase, setThermalCase] = useState<string>('Channel Thermal');
+  const [tolC, setTolC] = useState<number>(0.05);
+  const [complianceFeedback, setComplianceFeedback] = useState<boolean>(false);
 
+  const [spanMm, setSpanMm] = useState<[number, number] | null>(null);
   const [report, setReport] = useState<ChannelProfileReport | null>(null);
+  const [fpResult, setFpResult] = useState<CoupledChannelResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (!targetRegion && store.doc.regions.length > 0) {
-      setTargetRegion(store.doc.regions[0].id);
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        ui.set('channelProfileOpen', false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen]);
 
   const buildSpec = (): Partial<ChannelFlowSpec> => ({
     axis,
     passage_mode: passageMode,
     node_id: nodeId.trim() || null,
     stations,
+    span_mm: spanMm,
     mass_flow_kg_s: massFlow,
     density_kg_m3: density,
     viscosity_pa_s: viscosity,
@@ -111,10 +107,11 @@ export function ChannelProfileModal() {
     wall_temp_c: wallTemp,
   });
 
-  const runSlice = () => {
+  const runSlice = (specOverride?: Partial<ChannelFlowSpec>) => {
     try {
-      const res = analyzeFsmChannel(store.doc, buildSpec());
+      const res = analyzeFsmChannel(store.doc, specOverride ?? buildSpec());
       setReport(res.report);
+      setFpResult(null);
       setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -123,10 +120,69 @@ export function ChannelProfileModal() {
   };
 
   useEffect(() => {
-    if (isOpen && store.doc.root.length > 0) {
-      runSlice();
+    if (!isOpen) return;
+    const ch = store.doc.channel;
+    if (ch) {
+      setAxis(ch.axis);
+      setPassageMode(ch.mode);
+      setNodeId(ch.node_id ?? '');
+      setStations(ch.stations);
+      setSpanMm(ch.span ?? null);
+      setMassFlow(ch.mdot);
+      setDensity(ch.density);
+      setViscosity(ch.viscosity);
+      setConductivity(ch.conductivity);
+      setCp(ch.cp);
+      setRoughness(ch.roughness);
+      setInletPressure(ch.pin);
+      setInletTemp(ch.tin);
+      setWallTemp(ch.twall);
+      setTargetRegion(ch.region);
+      setThermalCase(ch.thermal_case);
+      setTolC(ch.tol);
+      setComplianceFeedback(Boolean(ch.compliance_feedback));
+      const solvedCh = analysis.latest?.meta?.channel;
+      if (solvedCh && solvedCh.profile.passage_mode === ch.mode) {
+        setReport(solvedCh.profile);
+        setFpResult(solvedCh);
+        setErr(null);
+      } else if (store.doc.root.length > 0) {
+        runSlice({
+          axis: ch.axis,
+          passage_mode: ch.mode,
+          node_id: ch.node_id ?? null,
+          stations: ch.stations,
+          span_mm: ch.span ?? null,
+          slice_h_mm: ch.slice_h ?? null,
+          mass_flow_kg_s: ch.mdot,
+          density_kg_m3: ch.density,
+          viscosity_pa_s: ch.viscosity,
+          conductivity_w_m_k: ch.conductivity,
+          cp_j_kg_k: ch.cp,
+          roughness_mm: ch.roughness,
+          inlet_pressure_mpa: ch.pin,
+          inlet_temp_c: ch.tin,
+          wall_temp_c: ch.twall,
+        });
+      }
+    } else {
+      setSpanMm(null);
+      if (!targetRegion && store.doc.regions.length > 0) {
+        setTargetRegion(store.doc.regions[0].id);
+      }
+      if (store.doc.root.length > 0) {
+        runSlice();
+      }
     }
-  }, [isOpen, store.version]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        ui.set('channelProfileOpen', false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -139,7 +195,7 @@ export function ChannelProfileModal() {
     setCp(p.cp_j_kg_k);
   };
 
-  const bindToRegion = () => {
+  const bindToRegion = (fixedPoint: boolean) => {
     if (!targetRegion) {
       ui.notify('Select or create a Region in Setup (2) first', 'error');
       return;
@@ -148,20 +204,41 @@ export function ChannelProfileModal() {
       const res = analyzeFsmChannel(store.doc, {
         ...buildSpec(),
         bind_region: targetRegion,
+        thermal_case: thermalCase || 'Channel Thermal',
         pressure_case: 'Channel Pressure',
+        fixed_point: fixedPoint,
+        tol_c: tolC,
+        max_iters: 12,
+        compliance_feedback: complianceFeedback,
+        dofs: 10000,
+        persist_channel: fixedPoint,
       });
       setReport(res.report);
+      setFpResult(res.fixed_point ?? null);
       setErr(null);
       if (res.doc) {
         const nextConv = res.doc.convections;
         const nextLoads = res.doc.loads;
-        store.transact(`Bind 1D SDF channel BCs to ${targetRegion}`, (d) => {
-          d.convections = structuredClone(nextConv);
-          d.loads = structuredClone(nextLoads);
-        });
-        ui.notify(
-          `Bound station-resolved lerp(${res.report.axis}, …) Convection (mean h = ${res.report.mean_h_conv_w_m2_k.toFixed(0)} W/(m²·K), T_∞ = ${res.report.mean_bulk_temp_c.toFixed(1)} °C) & Pressure (${res.report.mean_pressure_mpa.toFixed(3)} MPa) to ${targetRegion}`,
+        const nextChan = res.doc.channel ?? null;
+        store.transact(
+          fixedPoint
+            ? `Converge 3D↔1D channel fixed point on ${targetRegion}`
+            : `Bind 1D SDF channel BCs to ${targetRegion}`,
+          (d) => {
+            d.convections = structuredClone(nextConv);
+            d.loads = structuredClone(nextLoads);
+            if (fixedPoint) d.channel = structuredClone(nextChan);
+          },
         );
+        if (res.fixed_point) {
+          ui.notify(
+            `Converged 3D↔1D channel fixed point in ${res.fixed_point.iterations} iters (ΔT_w = ${res.fixed_point.final_wall_residual_c.toFixed(4)} °C, Q_1D = ${res.fixed_point.q_1d_w.toFixed(1)} W vs Q_3D = ${res.fixed_point.q_3d_w.toFixed(1)} W)`,
+          );
+        } else {
+          ui.notify(
+            `Bound station-resolved lerp(${res.report.axis}, …) Convection (mean h = ${res.report.mean_h_conv_w_m2_k.toFixed(0)} W/(m²·K), T_∞ = ${res.report.mean_bulk_temp_c.toFixed(1)} °C) & Pressure (${res.report.mean_pressure_mpa.toFixed(3)} MPa) to ${targetRegion}`,
+          );
+        }
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -194,7 +271,7 @@ export function ChannelProfileModal() {
       <div
         class="modal-card"
         style={{
-          width: 'min(920px, 96vw)',
+          width: 'min(960px, 96vw)',
           maxHeight: '92vh',
           background: 'var(--bg)',
           border: '1px solid var(--line)',
@@ -220,17 +297,17 @@ export function ChannelProfileModal() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <strong style={{ fontSize: '14px' }}>
-                🌊 1D SDF Internal Channel Flow &amp; Convection BC Operator
+                🌊 Unified 1D SDF / TPMS Channel &amp; 3D↔1D Fixed-Point Solver
               </strong>
               <span
                 class="sys-badge"
-                title="Slices any 3D .fsm implicit geometry for cross-section A(s), wetted perimeter P_w(s), D_h(s) = 4A/P_w, Darcy–Weisbach Δp, and Gnielinski h_conv"
+                title="Unifies planar (X/Y/Z) & radial (R) SDF + graded-TPMS porous core extraction with Aitken-accelerated 3D P2 thermo-elastic fixed-point closure"
               >
-                GEOMETRY-DRIVEN 1D OPERATOR → 3D FEA BC
+                SDF + TPMS SECTION ↔ AITKEN 3D FEA
               </span>
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-3)', marginTop: '2px' }}>
-              Marching Square cross-section quadrature on the live 3D SDF · Swamee–Jain friction + Gnielinski Nu → binds Convection &amp; Pressure onto any .fsm region
+              Unified section / fill_* cross-section extractor · Darcy–Weisbach &amp; Darcy–Forchheimer → one-shot or converged 3D↔1D fixed point
             </div>
           </div>
           <button
@@ -249,7 +326,7 @@ export function ChannelProfileModal() {
             padding: '12px 14px',
             overflowY: 'auto',
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
             gap: '14px',
           }}
         >
@@ -257,23 +334,25 @@ export function ChannelProfileModal() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
             <div class="field-grid">
               <label class="plain">Flow Axis</label>
-              <Seg<'x' | 'y' | 'z'>
+              <Seg<'x' | 'y' | 'z' | 'r'>
                 value={axis}
                 options={[
                   { value: 'x', label: 'X' },
                   { value: 'y', label: 'Y' },
                   { value: 'z', label: 'Z' },
+                  { value: 'r', label: 'R (Annular)' },
                 ]}
                 onChange={(v) => setAxis(v)}
                 testId="channel-axis"
               />
               <label class="plain">Passage Mode</label>
-              <Seg<'auto' | 'interior_void' | 'solid_core'>
+              <Seg<'auto' | 'interior_void' | 'solid_core' | 'porous_fill'>
                 value={passageMode}
                 options={[
                   { value: 'auto', label: 'Auto' },
                   { value: 'interior_void', label: 'Void Bore' },
                   { value: 'solid_core', label: 'Fluid Core' },
+                  { value: 'porous_fill', label: 'TPMS Fill' },
                 ]}
                 onChange={(v) => setPassageMode(v)}
                 testId="channel-passage-mode"
@@ -287,7 +366,7 @@ export function ChannelProfileModal() {
                 data-testid="channel-node-select"
                 onChange={(e) => setNodeId((e.target as HTMLSelectElement).value)}
               >
-                <option value="">(Enclosed interior bore of body)</option>
+                <option value="">(Enclosed interior bore / body fill)</option>
                 {store.doc.root.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.id} ({n.kind.type})
@@ -307,9 +386,9 @@ export function ChannelProfileModal() {
                 ))}
               </select>
               <label class="plain">Stations</label>
-              <NumberInput value={stations} min={3} max={64} step={1} onChange={(v) => setStations(Math.max(3, Math.round(v)))} testId="channel-stations" />
+              <NumberInput value={stations} min={4} max={64} step={1} onChange={(v) => setStations(Math.max(4, Math.round(v)))} testId="channel-stations" />
               <label class="plain">Mass Flow ṁ (kg/s)</label>
-              <NumberInput value={massFlow} min={1e-5} step={0.05} onChange={setMassFlow} testId="channel-mdot" />
+              <NumberInput value={massFlow} min={1e-5} step={0.02} onChange={setMassFlow} testId="channel-mdot" />
               <label class="plain">Density ρ (kg/m³)</label>
               <NumberInput value={density} min={0.01} step={10} onChange={setDensity} testId="channel-rho" />
               <label class="plain">Viscosity μ (Pa·s)</label>
@@ -324,19 +403,19 @@ export function ChannelProfileModal() {
               <NumberInput value={inletPressure} min={0} step={0.1} onChange={setInletPressure} testId="channel-pin" />
               <label class="plain">Inlet Temp T_in (°C)</label>
               <NumberInput value={inletTemp} step={5} onChange={setInletTemp} testId="channel-tin" />
-              <label class="plain">Wall Ref Temp T_w (°C)</label>
+              <label class="plain">Wall Seed Temp T_w⁰ (°C)</label>
               <NumberInput value={wallTemp} step={10} onChange={setWallTemp} testId="channel-twall" />
             </div>
 
             <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
               <button
                 type="button"
-                class="btn small primary"
+                class="btn small"
                 data-testid="channel-evaluate-btn"
-                onClick={runSlice}
+                onClick={() => runSlice()}
                 style={{ flex: 1 }}
               >
-                Evaluate 1D SDF Channel
+                Evaluate 1D SDF / TPMS Profile
               </button>
             </div>
 
@@ -347,15 +426,18 @@ export function ChannelProfileModal() {
                 borderRadius: '6px',
                 border: '1px solid var(--line)',
                 background: 'var(--panel-2)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: '11.5px', marginBottom: '6px' }}>
-                Bind Evaluated Film &amp; Pressure BCs onto 3D .fsm Region
+              <div style={{ fontWeight: 600, fontSize: '11.5px' }}>
+                3D .fsm Region Binding &amp; Aitken Fixed-Point Coupling
               </div>
-              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <select
                   class="select"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: '140px' }}
                   value={targetRegion}
                   data-testid="channel-bind-region-select"
                   onChange={(e) => setTargetRegion((e.target as HTMLSelectElement).value)}
@@ -367,14 +449,38 @@ export function ChannelProfileModal() {
                     </option>
                   ))}
                 </select>
+                <span style={{ fontSize: '11px', color: 'var(--text-2)' }}>tol (°C)</span>
+                <NumberInput value={tolC} min={1e-4} max={5} step={0.01} onChange={setTolC} testId="channel-fp-tol" />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-2)' }}>
+                <input
+                  type="checkbox"
+                  checked={complianceFeedback}
+                  data-testid="channel-compliance-feedback"
+                  onChange={(e) => setComplianceFeedback((e.target as HTMLInputElement).checked)}
+                />
+                Couple 3D thermo-elastic + pressure wall deformation δ_n(s) → clearance A(s)
+              </label>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  class="btn small"
+                  data-testid="channel-bind-bcs-btn"
+                  disabled={!targetRegion}
+                  onClick={() => bindToRegion(false)}
+                  style={{ flex: 1 }}
+                >
+                  One-Shot Bind BCs
+                </button>
                 <button
                   type="button"
                   class="btn small primary"
-                  data-testid="channel-bind-bcs-btn"
+                  data-testid="channel-fixed-point-btn"
                   disabled={!targetRegion}
-                  onClick={bindToRegion}
+                  onClick={() => bindToRegion(true)}
+                  style={{ flex: 1.4 }}
                 >
-                  Bind BCs to Region
+                  Converge 3D↔1D Fixed-Point
                 </button>
               </div>
             </div>
@@ -385,6 +491,37 @@ export function ChannelProfileModal() {
             {err && (
               <div class="error-box" data-testid="channel-error">
                 {err}
+              </div>
+            )}
+            {fpResult && (
+              <div
+                data-testid="channel-fp-summary"
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--line)',
+                  fontFamily: 'var(--mono)',
+                  fontSize: '11px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                  <strong style={{ color: fpResult.converged ? 'var(--ok)' : 'var(--warn)' }}>
+                    {fpResult.converged
+                      ? `✓ CONVERGED in ${fpResult.iterations} Aitken iters (ΔT_w = ${fpResult.final_wall_residual_c.toFixed(4)} °C)`
+                      : `⚠ ${fpResult.iterations} iters (ΔT_w = ${fpResult.final_wall_residual_c.toFixed(3)} °C)`}
+                  </strong>
+                  <span>
+                    Q_1D: <strong>{fpResult.q_1d_w.toFixed(1)} W</strong> · Q_3D: <strong>{fpResult.q_3d_w.toFixed(1)} W</strong> ({(fpResult.energy_balance_rel_err * 100).toFixed(2)}%)
+                  </span>
+                </div>
+                <div style={{ color: 'var(--text-2)' }}>
+                  T_wall: {fpResult.converged_wall_mean_c.toFixed(1)} °C mean (max {fpResult.converged_wall_max_c.toFixed(1)} °C)
+                  {fpResult.compliance_feedback ? ` · max |δ_n| = ${fpResult.max_clearance_change_um.toFixed(2)} µm` : ''}
+                </div>
               </div>
             )}
             {report && (
@@ -410,10 +547,10 @@ export function ChannelProfileModal() {
                     Area Range: <strong>{report.min_area_mm2.toFixed(1)}–{report.max_area_mm2.toFixed(1)} mm²</strong>
                   </div>
                   <div>
-                    Viscous Δp: <strong>{report.viscous_pressure_drop_mpa.toFixed(4)} MPa</strong>
+                    Viscous Δp: <strong>{(report.viscous_pressure_drop_mpa * 1e3).toFixed(3)} kPa</strong>
                   </div>
                   <div>
-                    Outlet p_out: <strong>{report.outlet_pressure_mpa.toFixed(4)} MPa</strong>
+                    Heat Duty Q_1D: <strong>{report.total_heat_transfer_w.toFixed(1)} W</strong>
                   </div>
                   <div>
                     Mean h_conv: <strong>{report.mean_h_conv_w_m2_k.toFixed(1)} W/(m²·K)</strong>
@@ -421,6 +558,16 @@ export function ChannelProfileModal() {
                   <div>
                     Outlet T_b: <strong>{report.outlet_temp_c.toFixed(2)} °C</strong>
                   </div>
+                  {report.mean_fill_rho != null && (
+                    <>
+                      <div>
+                        Mean ρ_fill: <strong>{report.mean_fill_rho.toFixed(3)}</strong> (φ {(1 - report.mean_fill_rho).toFixed(3)})
+                      </div>
+                      <div>
+                        Mean K_perm: <strong>{(report.mean_permeability_mm2 ?? 0).toFixed(5)} mm²</strong>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {st.length >= 2 && (
@@ -472,8 +619,8 @@ export function ChannelProfileModal() {
                         <th style={{ padding: '4px 6px', textAlign: 'left' }}>s (mm)</th>
                         <th style={{ padding: '4px 6px' }}>A (mm²)</th>
                         <th style={{ padding: '4px 6px' }}>⌀_h (mm)</th>
-                        <th style={{ padding: '4px 6px' }}>Re</th>
-                        <th style={{ padding: '4px 6px' }}>h (W/m²K)</th>
+                        <th style={{ padding: '4px 6px' }}>T_w (°C)</th>
+                        <th style={{ padding: '4px 6px' }}>T_b (°C)</th>
                         <th style={{ padding: '4px 6px' }}>p (MPa)</th>
                       </tr>
                     </thead>
@@ -483,8 +630,8 @@ export function ChannelProfileModal() {
                           <td style={{ padding: '3px 6px', textAlign: 'left' }}>{row.s_mm.toFixed(1)}</td>
                           <td style={{ padding: '3px 6px' }}>{row.area_mm2.toFixed(2)}</td>
                           <td style={{ padding: '3px 6px' }}>{row.hydraulic_diameter_mm.toFixed(2)}</td>
-                          <td style={{ padding: '3px 6px' }}>{row.reynolds.toFixed(0)}</td>
-                          <td style={{ padding: '3px 6px' }}>{row.h_conv_w_m2_k.toFixed(0)}</td>
+                          <td style={{ padding: '3px 6px' }}>{row.wall_temp_c.toFixed(1)}</td>
+                          <td style={{ padding: '3px 6px' }}>{row.bulk_temp_c.toFixed(1)}</td>
                           <td style={{ padding: '3px 6px' }}>{row.static_pressure_mpa.toFixed(4)}</td>
                         </tr>
                       ))}

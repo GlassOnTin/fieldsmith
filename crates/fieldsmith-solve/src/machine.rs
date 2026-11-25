@@ -24,7 +24,13 @@ pub enum Section {
     HollowBox { outer: [f64; 2], inner: [f64; 2] },
     /// Composite box: outer box wall of `wall_e` material + core fill of `fill_e` (e.g. steel box
     /// filled with epoxy granite). Transformed-section EI = E_wall·I_wall + E_fill·I_core.
-    CompositeBox { outer: [f64; 2], wall: f64, wall_e: f64, fill_e: f64, fill_rho: f64 },
+    CompositeBox {
+        outer: [f64; 2],
+        wall: f64,
+        wall_e: f64,
+        fill_e: f64,
+        fill_rho: f64,
+    },
 }
 
 impl Section {
@@ -41,7 +47,13 @@ impl Section {
                 let a = outer[0] * outer[1] - inner[0] * inner[1];
                 (e * i, a, a * rho * 1e-3)
             }
-            Section::CompositeBox { outer, wall, wall_e, fill_e, fill_rho } => {
+            Section::CompositeBox {
+                outer,
+                wall,
+                wall_e,
+                fill_e,
+                fill_rho,
+            } => {
                 let i_outer = outer[0] * outer[1].powi(3) / 12.0;
                 let wi = outer[0] - 2.0 * wall;
                 let hi = outer[1] - 2.0 * wall;
@@ -64,7 +76,13 @@ impl Section {
             Section::HollowBox { outer, inner } => {
                 e * ((outer[1] * outer[0].powi(3) - inner[1] * inner[0].powi(3)) / 12.0)
             }
-            Section::CompositeBox { outer, wall, wall_e, fill_e, .. } => {
+            Section::CompositeBox {
+                outer,
+                wall,
+                wall_e,
+                fill_e,
+                ..
+            } => {
                 let i_outer = outer[1] * outer[0].powi(3) / 12.0;
                 let wi = outer[0] - 2.0 * wall;
                 let hi = outer[1] - 2.0 * wall;
@@ -86,7 +104,9 @@ pub struct Beam {
     #[serde(default = "one")]
     pub count: usize,
 }
-fn one() -> usize { 1 }
+fn one() -> usize {
+    1
+}
 
 /// The gantry structural layout (load path: tool → Z ram → X bridge → Y beams → frame).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -97,11 +117,21 @@ pub struct Gantry {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Rails { pub stiffness_n_um: f64, pub blocks_in_path: usize }
+pub struct Rails {
+    pub stiffness_n_um: f64,
+    pub blocks_in_path: usize,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Screws { pub root_dia_mm: f64, pub length_mm: f64, pub e_mpa: f64 }
+pub struct Screws {
+    pub root_dia_mm: f64,
+    pub length_mm: f64,
+    pub e_mpa: f64,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Spindle { pub mass_kg: f64, pub power_kw: f64 }
+pub struct Spindle {
+    pub mass_kg: f64,
+    pub power_kw: f64,
+}
 
 /// A complete machine plant — ANY spec loads (Ian's Duet is one instance).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -129,10 +159,19 @@ impl MachinePlant {
     /// Tool-point vertical compliance C_z(x,y) at a gantry position (µm/N). Position-dependent:
     /// X-bridge bending varies with x, Y-beam bending with y, plus lumped Z-ram/rail/screw terms.
     pub fn compliance_z_um_per_n(&self, x: f64, y: f64) -> f64 {
-        let (ei_x, _, _) = self.gantry.x_bridge.section.ei_area_mass(self.gantry.x_bridge.e_mpa, self.gantry.x_bridge.rho_g_cm3);
-        let (ei_y, _, _) = self.gantry.y_beams.section.ei_area_mass(self.gantry.y_beams.e_mpa, self.gantry.y_beams.rho_g_cm3);
+        let (ei_x, _, _) = self
+            .gantry
+            .x_bridge
+            .section
+            .ei_area_mass(self.gantry.x_bridge.e_mpa, self.gantry.x_bridge.rho_g_cm3);
+        let (ei_y, _, _) = self
+            .gantry
+            .y_beams
+            .section
+            .ei_area_mass(self.gantry.y_beams.e_mpa, self.gantry.y_beams.rho_g_cm3);
         let c_x = ss_compliance(x, self.gantry.x_bridge.length_mm, ei_x);
-        let c_y = ss_compliance(y, self.gantry.y_beams.length_mm, ei_y) / self.gantry.y_beams.count.max(1) as f64;
+        let c_y = ss_compliance(y, self.gantry.y_beams.length_mm, ei_y)
+            / self.gantry.y_beams.count.max(1) as f64;
         let c_zram = 1.0 / (self.gantry.z_ram_stiffness_n_um * 1000.0);
         let c_rails = self.rails.blocks_in_path as f64 / (self.rails.stiffness_n_um * 1000.0);
         let screw_a = std::f64::consts::PI * (self.screws.root_dia_mm / 2.0).powi(2);
@@ -143,7 +182,11 @@ impl MachinePlant {
     /// Tool-point lateral X compliance C_x(x) (µm/N): X-bridge weak-axis bending (resists X force)
     /// plus a lumped lateral rail term. Position-dependent along the bridge.
     pub fn compliance_x_um_per_n(&self, x: f64, _y: f64) -> f64 {
-        let ei_xw = self.gantry.x_bridge.section.ei_weak(self.gantry.x_bridge.e_mpa);
+        let ei_xw = self
+            .gantry
+            .x_bridge
+            .section
+            .ei_weak(self.gantry.x_bridge.e_mpa);
         let c_bridge = ss_compliance(x, self.gantry.x_bridge.length_mm, ei_xw);
         let c_rails = self.rails.blocks_in_path as f64 / (self.rails.stiffness_n_um * 1000.0);
         (c_bridge + c_rails) * 1e3
@@ -152,8 +195,13 @@ impl MachinePlant {
     /// Tool-point lateral Y compliance C_y(y) (µm/N): Y-beam weak-axis bending (the gantry Y drive)
     /// shared across the parallel beams, plus a lumped lateral rail term.
     pub fn compliance_y_um_per_n(&self, _x: f64, y: f64) -> f64 {
-        let ei_yw = self.gantry.y_beams.section.ei_weak(self.gantry.y_beams.e_mpa);
-        let c_beam = ss_compliance(y, self.gantry.y_beams.length_mm, ei_yw) / self.gantry.y_beams.count.max(1) as f64;
+        let ei_yw = self
+            .gantry
+            .y_beams
+            .section
+            .ei_weak(self.gantry.y_beams.e_mpa);
+        let c_beam = ss_compliance(y, self.gantry.y_beams.length_mm, ei_yw)
+            / self.gantry.y_beams.count.max(1) as f64;
         let c_rails = self.rails.blocks_in_path as f64 / (self.rails.stiffness_n_um * 1000.0);
         (c_beam + c_rails) * 1e3
     }
@@ -181,35 +229,71 @@ impl MachinePlant {
                 values.push(c);
             }
         }
-        ComplianceMap { nx, ny, envelope_mm: [self.envelope_mm[0], self.envelope_mm[1]], values, min, max }
+        ComplianceMap {
+            nx,
+            ny,
+            envelope_mm: [self.envelope_mm[0], self.envelope_mm[1]],
+            values,
+            min,
+            max,
+        }
     }
 
     /// Estimated natural frequencies (Hz): gantry vertical (X-bridge + spindle mass), bare X/Y beam
     /// first bending. Reduced-order estimates (need tap-test for the true FRF).
     pub fn modes(&self) -> Vec<Mode> {
-        let (ei_x, _, m_x) = self.gantry.x_bridge.section.ei_area_mass(self.gantry.x_bridge.e_mpa, self.gantry.x_bridge.rho_g_cm3);
-        let (ei_y, _, m_y) = self.gantry.y_beams.section.ei_area_mass(self.gantry.y_beams.e_mpa, self.gantry.y_beams.rho_g_cm3);
+        let (ei_x, _, m_x) = self
+            .gantry
+            .x_bridge
+            .section
+            .ei_area_mass(self.gantry.x_bridge.e_mpa, self.gantry.x_bridge.rho_g_cm3);
+        let (ei_y, _, m_y) = self
+            .gantry
+            .y_beams
+            .section
+            .ei_area_mass(self.gantry.y_beams.e_mpa, self.gantry.y_beams.rho_g_cm3);
         let lx = self.gantry.x_bridge.length_mm / 1000.0;
         let ly = self.gantry.y_beams.length_mm / 1000.0;
         let k_bridge = 48.0 * ei_x * 1e-6 / lx.powi(3); // N/m
-        let f_gantry = (1.0 / std::f64::consts::TAU) * (k_bridge / self.spindle.mass_kg.max(0.1)).sqrt();
+        let f_gantry =
+            (1.0 / std::f64::consts::TAU) * (k_bridge / self.spindle.mass_kg.max(0.1)).sqrt();
         let f_x = (std::f64::consts::PI / 2.0) * (ei_x * 1e-6 / (m_x * lx.powi(4))).sqrt();
         let f_y = (std::f64::consts::PI / 2.0) * (ei_y * 1e-6 / (m_y * ly.powi(4))).sqrt();
         vec![
-            Mode { name: "gantry vertical (X-bridge + spindle)".into(), freq_hz: f_gantry, basis: "k=48EI/L³, spindle mass".into() },
-            Mode { name: "X-bridge 1st bending (bare)".into(), freq_hz: f_x, basis: "π/2·sqrt(EI/ρA L⁴)".into() },
-            Mode { name: "Y-beam 1st bending (bare)".into(), freq_hz: f_y, basis: "π/2·sqrt(EI/ρA L⁴)".into() },
+            Mode {
+                name: "gantry vertical (X-bridge + spindle)".into(),
+                freq_hz: f_gantry,
+                basis: "k=48EI/L³, spindle mass".into(),
+            },
+            Mode {
+                name: "X-bridge 1st bending (bare)".into(),
+                freq_hz: f_x,
+                basis: "π/2·sqrt(EI/ρA L⁴)".into(),
+            },
+            Mode {
+                name: "Y-beam 1st bending (bare)".into(),
+                freq_hz: f_y,
+                basis: "π/2·sqrt(EI/ρA L⁴)".into(),
+            },
         ]
     }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ComplianceMap {
-    pub nx: usize, pub ny: usize, pub envelope_mm: [f64; 2],
-    pub values: Vec<f64>, pub min: f64, pub max: f64,
+    pub nx: usize,
+    pub ny: usize,
+    pub envelope_mm: [f64; 2],
+    pub values: Vec<f64>,
+    pub min: f64,
+    pub max: f64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Mode { pub name: String, pub freq_hz: f64, pub basis: String }
+pub struct Mode {
+    pub name: String,
+    pub freq_hz: f64,
+    pub basis: String,
+}
 
 /// Cutting tool model.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -220,7 +304,9 @@ pub struct ToolModel {
     #[serde(default = "two")]
     pub flutes: usize,
 }
-fn two() -> usize { 2 }
+fn two() -> usize {
+    2
+}
 impl ToolModel {
     /// Tool cantilever compliance (µm/N).
     pub fn compliance_um_per_n(&self) -> f64 {
@@ -232,7 +318,12 @@ impl ToolModel {
 impl Default for ToolModel {
     /// The workbench default tool: 2 mm carbide endmill, 10 mm stickout.
     fn default() -> Self {
-        ToolModel { diameter_mm: 2.0, stickout_mm: 10.0, e_mpa: 600_000.0, flutes: 2 }
+        ToolModel {
+            diameter_mm: 2.0,
+            stickout_mm: 10.0,
+            e_mpa: 600_000.0,
+            flutes: 2,
+        }
     }
 }
 
@@ -240,8 +331,10 @@ impl Default for ToolModel {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cutting {
     pub kc_mpa: f64,
-    pub ap_mm: f64, pub fz_mm: f64, // axial depth & feed/tooth
-    pub plunge_ap_mm: f64, pub plunge_fz_mm: f64, // plunge/helix engagement
+    pub ap_mm: f64,
+    pub fz_mm: f64, // axial depth & feed/tooth
+    pub plunge_ap_mm: f64,
+    pub plunge_fz_mm: f64, // plunge/helix engagement
     /// Optional spindle speed (RPM); if absent, parsed from `M3 S…` in G-code or defaulted to 11,000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rpm: Option<f64>,
@@ -249,7 +342,14 @@ pub struct Cutting {
 impl Default for Cutting {
     /// The workbench default cutting params (Al 6061, light cut).
     fn default() -> Self {
-        Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04, rpm: None }
+        Cutting {
+            kc_mpa: 900.0,
+            ap_mm: 0.5,
+            fz_mm: 0.03,
+            plunge_ap_mm: 1.0,
+            plunge_fz_mm: 0.04,
+            rpm: None,
+        }
     }
 }
 
@@ -273,16 +373,30 @@ pub struct ThermalState {
     #[serde(default = "default_spindle_len")]
     pub spindle_len_mm: f64,
 }
-fn default_ref_c() -> f64 { 20.0 }
-fn default_alpha_al() -> f64 { 23e-6 }
-fn default_alpha_steel() -> f64 { 12e-6 }
-fn default_spindle_len() -> f64 { 100.0 }
+fn default_ref_c() -> f64 {
+    20.0
+}
+fn default_alpha_al() -> f64 {
+    23e-6
+}
+fn default_alpha_steel() -> f64 {
+    12e-6
+}
+fn default_spindle_len() -> f64 {
+    100.0
+}
 impl Default for ThermalState {
     /// Reference state: everything at 20 °C → zero drift.
     fn default() -> Self {
         ThermalState {
-            spindle_c: 20.0, gantry_c: 20.0, bed_c: 20.0, screw_c: 20.0,
-            reference_c: 20.0, alpha_al: 23e-6, alpha_steel: 12e-6, spindle_len_mm: 100.0,
+            spindle_c: 20.0,
+            gantry_c: 20.0,
+            bed_c: 20.0,
+            screw_c: 20.0,
+            reference_c: 20.0,
+            alpha_al: 23e-6,
+            alpha_steel: 12e-6,
+            spindle_len_mm: 100.0,
         }
     }
 }
@@ -291,14 +405,22 @@ impl Default for ThermalState {
 /// with the Al X-bridge expansion along x; Y drift with the Al bed expansion along y; Z drift is the
 /// steel spindle growth plus screw expansion. Assumed CTE priors; the dominant bed-scale error
 /// (~69 µm over 600 mm Al at +5 °C). Added to the mechanical deflection in `compensate`.
-pub fn thermal_offset_um(plant: &MachinePlant, t: &ThermalState, x: f64, y: f64, z: f64) -> [f64; 3] {
+pub fn thermal_offset_um(
+    plant: &MachinePlant,
+    t: &ThermalState,
+    x: f64,
+    y: f64,
+    z: f64,
+) -> [f64; 3] {
     let dt_gantry = t.gantry_c - t.reference_c;
     let dt_bed = t.bed_c - t.reference_c;
     let dt_spindle = t.spindle_c - t.reference_c;
     let dt_screw = t.screw_c - t.reference_c;
     let dx = t.alpha_al * x * dt_gantry * 1e3; // mm → µm
     let dy = t.alpha_al * y * dt_bed * 1e3;
-    let dz = (t.alpha_steel * t.spindle_len_mm * dt_spindle + t.alpha_steel * z.max(0.0) * dt_screw) * 1e3;
+    let dz = (t.alpha_steel * t.spindle_len_mm * dt_spindle
+        + t.alpha_steel * z.max(0.0) * dt_screw)
+        * 1e3;
     let _ = plant;
     [dx, dy, dz]
 }
@@ -348,9 +470,11 @@ pub struct EngagementSummary {
 /// One compensated toolpath point.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompPoint {
-    pub x: f64, pub y: f64, pub z: f64,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
     pub deflection_um: f64, // uncompensated error magnitude (true plant)
-    pub residual_um: f64, // compensated error magnitude (model uncertainty)
+    pub residual_um: f64,   // compensated error magnitude (model uncertainty)
     /// Per-axis uncompensated deflection (X, Y, Z) µm — mechanical + thermal.
     pub deflection_vec_um: [f64; 3],
     /// Per-axis compensated residual (X, Y, Z) µm.
@@ -369,15 +493,22 @@ pub struct CompPoint {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompStats {
-    pub uncomp_rms_um: f64, pub uncomp_max_um: f64,
-    pub comp_rms_um: f64, pub comp_max_um: f64,
+    pub uncomp_rms_um: f64,
+    pub uncomp_max_um: f64,
+    pub comp_rms_um: f64,
+    pub comp_max_um: f64,
     pub improvement_pct: f64,
-    pub n_points: usize, pub n_cutting: usize,
+    pub n_points: usize,
+    pub n_cutting: usize,
 }
 
 /// The three nested compensation loops (status for the UI).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LoopStatus { pub precomp: String, pub thermal: String, pub capacitance: String }
+pub struct LoopStatus {
+    pub precomp: String,
+    pub thermal: String,
+    pub capacitance: String,
+}
 
 /// Full compensation result for the workbench viz.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -404,7 +535,9 @@ fn parse_moves(text: &str) -> Vec<(f64, f64, f64, f64, bool, f64)> {
     let (mut x, mut y, mut z, mut feed) = (0.0, 0.0, 0.0, 0.0);
     for raw in text.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let mut g: Option<i32> = None;
         let (mut nx, mut ny, mut nz, mut nf) = (None, None, None, None);
         for tok in line.split_whitespace() {
@@ -413,17 +546,33 @@ fn parse_moves(text: &str) -> Vec<(f64, f64, f64, f64, bool, f64)> {
             let v: f64 = c.as_str().parse().unwrap_or(f64::NAN);
             match letter {
                 'G' => g = Some(v as i32),
-                'X' => nx = Some(v), 'Y' => ny = Some(v), 'Z' => nz = Some(v), 'F' => nf = Some(v),
+                'X' => nx = Some(v),
+                'Y' => ny = Some(v),
+                'Z' => nz = Some(v),
+                'F' => nf = Some(v),
                 _ => {}
             }
         }
-        let g = match g { Some(g) => g, None => continue };
-        if g != 0 && g != 1 { continue; }
+        let g = match g {
+            Some(g) => g,
+            None => continue,
+        };
+        if g != 0 && g != 1 {
+            continue;
+        }
         let pz = z;
-        if let Some(v) = nx { x = v; }
-        if let Some(v) = ny { y = v; }
-        if let Some(v) = nz { z = v; }
-        if let Some(v) = nf { feed = v; }
+        if let Some(v) = nx {
+            x = v;
+        }
+        if let Some(v) = ny {
+            y = v;
+        }
+        if let Some(v) = nz {
+            z = v;
+        }
+        if let Some(v) = nf {
+            feed = v;
+        }
         out.push((x, y, z, feed, g == 1, z - pz));
     }
     out
@@ -435,7 +584,9 @@ fn parse_spindle_state(text: &str) -> (Option<f64>, bool) {
     let mut cw = true;
     for raw in text.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         for tok in line.split_whitespace() {
             let mut c = tok.chars();
             let letter = c.next().unwrap_or(' ').to_ascii_uppercase();
@@ -463,7 +614,10 @@ fn analyze_engagement(
     moves: &[(f64, f64, f64, f64, bool, f64)],
 ) -> (Vec<(f64, f64, CutMode)>, EngagementSummary) {
     let (gcode_rpm, spindle_cw) = parse_spindle_state(gcode);
-    let rpm = cutting.rpm.unwrap_or_else(|| gcode_rpm.unwrap_or(11_000.0)).max(100.0);
+    let rpm = cutting
+        .rpm
+        .unwrap_or_else(|| gcode_rpm.unwrap_or(11_000.0))
+        .max(100.0);
     let tooth_passing_hz = rpm * (tool.flutes.max(1) as f64) / 60.0;
     let mut per_move = vec![(0.0, 0.0, CutMode::Rapid); moves.len()];
     let r = (0.5 * tool.diameter_mm).max(0.05);
@@ -544,8 +698,7 @@ fn analyze_engagement(
         let zeta = 0.045;
         let neg_re_g_mm_n = (c_chat_um_n * 1e-3) / (4.0 * zeta);
         let nf_avg = (tool.flutes.max(1) as f64) * 0.5;
-        let ap_zero_mm =
-            1.0 / (2.0 * cutting.kc_mpa.max(1.0) * nf_avg * neg_re_g_mm_n).max(1e-9);
+        let ap_zero_mm = 1.0 / (2.0 * cutting.kc_mpa.max(1.0) * nf_avg * neg_re_g_mm_n).max(1e-9);
         let k_radial = woc_frac.powf(1.35);
         let k_slot = 1.0 + 0.35 * ((woc_frac - 0.85) / 0.15).clamp(0.0, 1.0);
         let k_ramp = if dz < -1e-3 {
@@ -637,7 +790,8 @@ fn analyze_engagement(
             let py_cell = y0_grid + iy as f64 * ds;
             for ix in ix_lo..=ix_hi {
                 let px_cell = x0_grid + ix as f64 * ds;
-                let t_proj = (((px_cell - x0) * dx + (py_cell - y0) * dy) * inv_len2).clamp(0.0, 1.0);
+                let t_proj =
+                    (((px_cell - x0) * dx + (py_cell - y0) * dy) * inv_len2).clamp(0.0, 1.0);
                 let qx = x0 + t_proj * dx;
                 let qy = y0 + t_proj * dy;
                 let rx = px_cell - qx;
@@ -724,9 +878,8 @@ fn analyze_engagement(
     } else {
         (0.0, 0.0)
     };
-    let bidirectional_nod_risk = open_total > tool.diameter_mm
-        && climb_frac_pct > 5.0
-        && conventional_frac_pct > 5.0;
+    let bidirectional_nod_risk =
+        open_total > tool.diameter_mm && climb_frac_pct > 5.0 && conventional_frac_pct > 5.0;
     let mean_open_woc_pct = if open_woc_weight > 1e-6 {
         open_woc_len_sum / open_woc_weight
     } else {
@@ -793,7 +946,8 @@ pub fn compensate(
     let c_tool = tool.compliance_um_per_n();
     let mut points = Vec::with_capacity(moves.len());
     let mut comp_lines: Vec<String> = vec![
-        "; PRE-COMPENSATED by fieldsmith Machine Twin (machine model + tool deflection + thermal).".into(),
+        "; PRE-COMPENSATED by fieldsmith Machine Twin (machine model + tool deflection + thermal)."
+            .into(),
         "; Model-accuracy-limited simulation; offset X/Y/Z by -predicted deflection.".into(),
     ];
     let (mut u_sum, mut u_max, mut c_sum, mut c_max) = (0.0, 0.0_f64, 0.0, 0.0_f64);
@@ -803,12 +957,20 @@ pub fn compensate(
     for raw in gcode.lines() {
         let line = raw.split(';').next().unwrap_or("").trim();
         let is_move = (line.starts_with("G0") || line.starts_with("G1"))
-            && line.as_bytes().get(2).map(|b| *b == b' ' || *b == b'\t').unwrap_or(false);
+            && line
+                .as_bytes()
+                .get(2)
+                .map(|b| *b == b' ' || *b == b'\t')
+                .unwrap_or(false);
         if is_move && mi < moves.len() {
             let (x, y, z, feed, is_cut, dz) = moves[mi];
-            let force = if !is_cut { 0.0 }
-                else if dz < -0.01 { cutting.kc_mpa * cutting.plunge_ap_mm * cutting.plunge_fz_mm * 1.5 }
-                else { cutting.kc_mpa * cutting.ap_mm * cutting.fz_mm * 1.5 };
+            let force = if !is_cut {
+                0.0
+            } else if dz < -0.01 {
+                cutting.kc_mpa * cutting.plunge_ap_mm * cutting.plunge_fz_mm * 1.5
+            } else {
+                cutting.kc_mpa * cutting.ap_mm * cutting.fz_mm * 1.5
+            };
             let (fx, fy, fz) = (force * 0.5, force * 0.3, force * 0.7);
             let cx = plant.compliance_x_um_per_n(x, y) + c_tool;
             let cy = plant.compliance_y_um_per_n(x, y) + c_tool;
@@ -834,13 +996,23 @@ pub fn compensate(
             thermal_peak = thermal_peak.max(th_mag);
             let (woc_frac, chatter_risk, cut_mode) = move_eng[mi];
             points.push(CompPoint {
-                x, y, z, deflection_um: defl, residual_um: residual,
-                deflection_vec_um: defl_vec, residual_vec_um: res_vec, cutting: is_cut,
-                woc_frac, chatter_risk, cut_mode,
+                x,
+                y,
+                z,
+                deflection_um: defl,
+                residual_um: residual,
+                deflection_vec_um: defl_vec,
+                residual_vec_um: res_vec,
+                cutting: is_cut,
+                woc_frac,
+                chatter_risk,
+                cut_mode,
             });
             if is_cut {
-                u_sum += defl * defl; u_max = u_max.max(defl);
-                c_sum += residual * residual; c_max = c_max.max(residual);
+                u_sum += defl * defl;
+                u_max = u_max.max(defl);
+                c_sum += residual * residual;
+                c_max = c_max.max(residual);
                 ncut += 1;
             }
             n += 1;
@@ -854,9 +1026,21 @@ pub fn compensate(
             comp_lines.push(raw.to_string());
         }
     }
-    let u_rms = if ncut > 0 { (u_sum / ncut as f64).sqrt() } else { 0.0 };
-    let c_rms = if ncut > 0 { (c_sum / ncut as f64).sqrt() } else { 0.0 };
-    let improvement = if u_rms > 0.0 { (1.0 - c_rms / u_rms) * 100.0 } else { 0.0 };
+    let u_rms = if ncut > 0 {
+        (u_sum / ncut as f64).sqrt()
+    } else {
+        0.0
+    };
+    let c_rms = if ncut > 0 {
+        (c_sum / ncut as f64).sqrt()
+    } else {
+        0.0
+    };
+    let improvement = if u_rms > 0.0 {
+        (1.0 - c_rms / u_rms) * 100.0
+    } else {
+        0.0
+    };
     CompensationResult {
         compliance_map: plant.compliance_map_axis(map_nx, map_ny, 2),
         compliance_map_x: plant.compliance_map_axis(map_nx, map_ny, 0),
@@ -864,7 +1048,15 @@ pub fn compensate(
         modes: plant.modes(),
         points,
         compensated_gcode: comp_lines.join("\n") + "\n",
-        stats: CompStats { uncomp_rms_um: u_rms, uncomp_max_um: u_max, comp_rms_um: c_rms, comp_max_um: c_max, improvement_pct: improvement, n_points: n, n_cutting: ncut },
+        stats: CompStats {
+            uncomp_rms_um: u_rms,
+            uncomp_max_um: u_max,
+            comp_rms_um: c_rms,
+            comp_max_um: c_max,
+            improvement_pct: improvement,
+            n_points: n,
+            n_cutting: ncut,
+        },
         loops: LoopStatus {
             precomp: "active (model-based X/Y/Z G-code offset)".into(),
             thermal: match thermal {
@@ -887,13 +1079,44 @@ pub fn duet_home_made() -> MachinePlant {
         envelope_mm: [600.0, 600.0, 100.0],
         bed_plate_mm: None,
         gantry: Gantry {
-            x_bridge: Beam { length_mm: 600.0, section: Section::HollowBox { outer: [40.0, 80.0], inner: [30.0, 70.0] }, e_mpa: 69_000.0, rho_g_cm3: 2.70, count: 1 },
-            y_beams: Beam { length_mm: 700.0, section: Section::CompositeBox { outer: [100.0, 140.0], wall: 3.0, wall_e: 200_000.0, fill_e: 35_000.0, fill_rho: 2.30 }, e_mpa: 200_000.0, rho_g_cm3: 7.85, count: 2 },
+            x_bridge: Beam {
+                length_mm: 600.0,
+                section: Section::HollowBox {
+                    outer: [40.0, 80.0],
+                    inner: [30.0, 70.0],
+                },
+                e_mpa: 69_000.0,
+                rho_g_cm3: 2.70,
+                count: 1,
+            },
+            y_beams: Beam {
+                length_mm: 700.0,
+                section: Section::CompositeBox {
+                    outer: [100.0, 140.0],
+                    wall: 3.0,
+                    wall_e: 200_000.0,
+                    fill_e: 35_000.0,
+                    fill_rho: 2.30,
+                },
+                e_mpa: 200_000.0,
+                rho_g_cm3: 7.85,
+                count: 2,
+            },
             z_ram_stiffness_n_um: 60.0,
         },
-        rails: Rails { stiffness_n_um: 150.0, blocks_in_path: 4 },
-        screws: Screws { root_dia_mm: 13.5, length_mm: 700.0, e_mpa: 200_000.0 },
-        spindle: Spindle { mass_kg: 6.0, power_kw: 3.0 },
+        rails: Rails {
+            stiffness_n_um: 150.0,
+            blocks_in_path: 4,
+        },
+        screws: Screws {
+            root_dia_mm: 13.5,
+            length_mm: 700.0,
+            e_mpa: 200_000.0,
+        },
+        spindle: Spindle {
+            mass_kg: 6.0,
+            power_kw: 3.0,
+        },
     }
 }
 
@@ -905,14 +1128,22 @@ pub fn duet_home_made_calibrated() -> MachinePlant {
     p.name = "Ian's Duet 2 WiFi (M208 300×320×100 mm, HTCNC 4.0 kW)".into();
     p.envelope_mm = [300.0, 320.0, 100.0];
     p.bed_plate_mm = Some([600.0, 600.0, 15.0]);
-    p.spindle = Spindle { mass_kg: 6.5, power_kw: 4.0 };
+    p.spindle = Spindle {
+        mass_kg: 6.5,
+        power_kw: 4.0,
+    };
     p
 }
 
 /// Verified 2026-11-25 6061-T6 surfacing tool: `⌀ 8.0 × 60 mm` 3-flute DLC carbide flat endmill
 /// choked up to `~24 mm` stickout.
 pub fn duet_6061_surfacing_tool() -> ToolModel {
-    ToolModel { diameter_mm: 8.0, stickout_mm: 24.0, e_mpa: 600_000.0, flutes: 3 }
+    ToolModel {
+        diameter_mm: 8.0,
+        stickout_mm: 24.0,
+        e_mpa: 600_000.0,
+        flutes: 3,
+    }
 }
 
 /// Verified 2026-11-25 6061-T6 surfacing rough/pass-2 cutting regime (`0.30 mm` axial DOC,
@@ -961,18 +1192,36 @@ mod tests {
     #[test]
     fn compensation_reduces_error() {
         let p = duet_home_made();
-        let tool = ToolModel { diameter_mm: 2.0, stickout_mm: 10.0, e_mpa: 600_000.0, flutes: 2 };
-        let cutting = Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04, rpm: None };
+        let tool = ToolModel {
+            diameter_mm: 2.0,
+            stickout_mm: 10.0,
+            e_mpa: 600_000.0,
+            flutes: 2,
+        };
+        let cutting = Cutting {
+            kc_mpa: 900.0,
+            ap_mm: 0.5,
+            fz_mm: 0.03,
+            plunge_ap_mm: 1.0,
+            plunge_fz_mm: 0.04,
+            rpm: None,
+        };
         let gcode = "G21\nG90\nG0 X300 Y300 Z6 F2200\nG1 Z-1 F110\nG1 X350 Y300 Z-1 F420\nG1 X300 Y350 Z-1 F420\n";
         let r = compensate(&p, &tool, &cutting, gcode, 0.15, 11, 11, None);
         assert!(r.stats.uncomp_rms_um > 5.0, "uncompensated ~tens of um");
-        assert!(r.stats.comp_rms_um < r.stats.uncomp_rms_um * 0.5, "compensation halves error");
+        assert!(
+            r.stats.comp_rms_um < r.stats.uncomp_rms_um * 0.5,
+            "compensation halves error"
+        );
         assert!(r.compensated_gcode.contains("PRE-COMPENSATED"));
         assert_eq!(r.modes.len(), 3);
         // X/Y maps present and the G-code offsets all three axes.
         assert_eq!(r.compliance_map_x.values.len(), 121);
         assert_eq!(r.compliance_map_y.values.len(), 121);
-        assert!(r.compensated_gcode.contains("Y300.0000") || r.compensated_gcode.contains("Y299."), "Y offset emitted");
+        assert!(
+            r.compensated_gcode.contains("Y300.0000") || r.compensated_gcode.contains("Y299."),
+            "Y offset emitted"
+        );
     }
 
     #[test]
@@ -994,17 +1243,33 @@ mod tests {
         let cutting = Cutting::default();
         let gcode = "G21\nG90\nG1 X600 Y600 Z-1 F420\n";
         // +5 °C gantry/bed/spindle over reference 20 °C.
-        let hot = ThermalState { spindle_c: 25.0, gantry_c: 25.0, bed_c: 25.0, screw_c: 25.0, ..Default::default() };
+        let hot = ThermalState {
+            spindle_c: 25.0,
+            gantry_c: 25.0,
+            bed_c: 25.0,
+            screw_c: 25.0,
+            ..Default::default()
+        };
         let off = thermal_offset_um(&p, &hot, 600.0, 600.0, 0.0);
         // Al bed-scale drift ~ 23e-6 * 600 * 5 * 1e3 = 69 µm.
-        assert!((off[0] - 69.0).abs() < 1.0, "X thermal drift ~69 µm, got {}", off[0]);
+        assert!(
+            (off[0] - 69.0).abs() < 1.0,
+            "X thermal drift ~69 µm, got {}",
+            off[0]
+        );
         assert!((off[1] - 69.0).abs() < 1.0, "Y thermal drift ~69 µm");
         let r_cold = compensate(&p, &tool, &cutting, gcode, 0.0, 5, 5, None);
         let r_hot = compensate(&p, &tool, &cutting, gcode, 0.0, 5, 5, Some(&hot));
         assert!(r_hot.thermal_peak_um > 60.0, "thermal peak recorded");
-        assert!(r_hot.stats.uncomp_rms_um > r_cold.stats.uncomp_rms_um, "thermal adds error");
+        assert!(
+            r_hot.stats.uncomp_rms_um > r_cold.stats.uncomp_rms_um,
+            "thermal adds error"
+        );
         // With a perfect model (error 0) the thermal drift is fully compensated.
-        assert!(r_hot.stats.comp_rms_um < 1e-6, "perfect model compensates thermal");
+        assert!(
+            r_hot.stats.comp_rms_um < 1e-6,
+            "perfect model compensates thermal"
+        );
         assert!(r_hot.loops.thermal.contains("active"));
     }
 
@@ -1028,13 +1293,29 @@ G1 X296.0 Y15.0 F1500\n\
 G1 Y20.5 F900\n\
 G1 X4.0 Y20.5 F1500\n";
         let r_rough = compensate(&p, &tool, &cut_rough, gcode_zigzag, 0.15, 11, 11, None);
-        assert_eq!(r_rough.engagement.slot_ramp_moves, 1, "Row 1 ramp flagged as SlotRamp");
-        assert_eq!(r_rough.engagement.chatter_hazard_moves, 1, "only Row 1 slot-ramp chatters");
-        assert_eq!(r_rough.engagement.open_step_chatter_moves, 0, "69% open stepovers stable");
+        assert_eq!(
+            r_rough.engagement.slot_ramp_moves, 1,
+            "Row 1 ramp flagged as SlotRamp"
+        );
+        assert_eq!(
+            r_rough.engagement.chatter_hazard_moves, 1,
+            "only Row 1 slot-ramp chatters"
+        );
+        assert_eq!(
+            r_rough.engagement.open_step_chatter_moves, 0,
+            "69% open stepovers stable"
+        );
         assert!(r_rough.engagement.max_chatter_risk >= 1.0);
         assert!(r_rough.engagement.max_open_step_chatter_risk < 0.5);
-        assert!((r_rough.engagement.mean_open_woc_pct - 68.75).abs() < 3.0, "woc={}", r_rough.engagement.mean_open_woc_pct);
-        assert!(r_rough.engagement.bidirectional_nod_risk, "zig-zag mixes -X climb and +X conventional");
+        assert!(
+            (r_rough.engagement.mean_open_woc_pct - 68.75).abs() < 3.0,
+            "woc={}",
+            r_rough.engagement.mean_open_woc_pct
+        );
+        assert!(
+            r_rough.engagement.bidirectional_nod_risk,
+            "zig-zag mixes -X climb and +X conventional"
+        );
 
         let cut_finish = duet_6061_finish_cutting();
         let gcode_finish = "\
@@ -1054,8 +1335,14 @@ G1 Z-0.650 F600\n\
 G1 Y14.0 F600\n\
 G1 X4.0 Y14.0 F1600\n";
         let r_fin = compensate(&p, &tool, &cut_finish, gcode_finish, 0.15, 11, 11, None);
-        assert_eq!(r_fin.engagement.chatter_hazard_moves, 0, "0.05 mm skim finish is chatter-free");
-        assert_eq!(r_fin.engagement.conventional_cutting_mm, 0.0, "100% unidirectional -X climb");
+        assert_eq!(
+            r_fin.engagement.chatter_hazard_moves, 0,
+            "0.05 mm skim finish is chatter-free"
+        );
+        assert_eq!(
+            r_fin.engagement.conventional_cutting_mm, 0.0,
+            "100% unidirectional -X climb"
+        );
         assert!(!r_fin.engagement.bidirectional_nod_risk);
     }
 }

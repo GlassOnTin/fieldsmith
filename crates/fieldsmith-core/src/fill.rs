@@ -658,7 +658,13 @@ pub fn graded_of(
     equilibrate: bool,
 ) -> Result<Graded, SetupError> {
     let sys_resolved = crate::declarative_system::resolve_system_doc(doc)?;
-    let doc = sys_resolved.as_ref();
+    let mut chan_doc_owned: Option<fieldsmith_doc::Document> = None;
+    if let Some(ref ch_res) = base.channel {
+        let mut cloned = sys_resolved.as_ref().clone();
+        ch_res.apply_bound_bcs(&mut cloned);
+        chan_doc_owned = Some(cloned);
+    }
+    let doc = chan_doc_owned.as_ref().unwrap_or(sys_resolved.as_ref());
     let t0 = clock();
     let spec = doc
         .fill

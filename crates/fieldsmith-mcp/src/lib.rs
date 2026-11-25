@@ -1473,22 +1473,125 @@ impl Server {
         if let Some(pm) = args.get("passage_mode").and_then(Value::as_str) {
             spec.passage_mode = PassageMode::parse(pm)?;
         }
+        let fixed_point = args
+            .get("fixed_point")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let reg_arg = args
+            .get("bind_region")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if fixed_point {
+            let d = self.doc()?;
+            let region = reg_arg
+                .clone()
+                .or_else(|| d.channel.as_ref().map(|c| c.region.clone()))
+                .ok_or_else(|| {
+                    "analyze_sdf_channel with fixed_point=true requires bind_region (or a `channel` statement in the document)"
+                        .to_string()
+                })?;
+            let thermal_case = args
+                .get("thermal_case")
+                .and_then(Value::as_str)
+                .map(|s| s.to_string())
+                .or_else(|| d.channel.as_ref().map(|c| c.thermal_case.clone()))
+                .unwrap_or_else(|| "Channel Thermal".to_string());
+            let pressure_case = args
+                .get("pressure_case")
+                .and_then(Value::as_str)
+                .map(|s| s.to_string())
+                .or_else(|| d.channel.as_ref().and_then(|c| c.pressure_case.clone()));
+            let tol = args
+                .get("tol_c")
+                .or_else(|| args.get("tol"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.05);
+            let max_iters = args
+                .get("max_iters")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(12);
+            let compliance_feedback = args
+                .get("compliance_feedback")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let res = if let Some(h) = args.get("h").and_then(Value::as_f64) {
+                fieldsmith_core::Resolution::Size(h)
+            } else {
+                let dofs = args
+                    .get("dofs")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as usize)
+                    .unwrap_or(15_000);
+                fieldsmith_core::Resolution::Dofs(dofs)
+            };
+            let ch_spec = fieldsmith_doc::ChannelCouplingSpec {
+                region: region.clone(),
+                axis: spec.axis.as_str().to_string(),
+                mode: spec.passage_mode.as_str().to_string(),
+                node_id: spec.node_id.clone(),
+                stations: spec.stations,
+                span: spec.span_mm,
+                slice_h: spec.slice_h_mm,
+                mdot: spec.mass_flow_kg_s,
+                density: spec.density_kg_m3,
+                viscosity: spec.viscosity_pa_s,
+                conductivity: spec.conductivity_w_m_k,
+                cp: spec.cp_j_kg_k,
+                roughness: spec.roughness_mm,
+                pin: spec.inlet_pressure_mpa,
+                tin: spec.inlet_temp_c,
+                twall: spec.wall_temp_c,
+                thermal_case,
+                pressure_case,
+                fixed_point: true,
+                tol,
+                max_iters,
+                compliance_feedback,
+            };
+            let persist_channel = args
+                .get("persist_channel")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let (mut updated_doc, analysis) =
+                fieldsmith_core::channel::solve_coupled_channel_3d_fixed_point(
+                    d,
+                    &ch_spec,
+                    res,
+                    question::clock,
+                )
+                .map_err(|e| e.0)?;
+            if !persist_channel && d.channel.is_none() {
+                updated_doc.channel = None;
+            }
+            let fp = analysis
+                .channel
+                .ok_or_else(|| "missing coupled channel result on analysis".to_string())?;
+            let report = fp.profile.clone();
+            self.doc = Some(updated_doc);
+            return Ok(json!({
+                "report": report,
+                "bound_region": region,
+                "fixed_point": fp,
+            }));
+        }
+
         let report = {
             let d = self.doc()?;
             run_sdf_channel(d, &spec)?
         };
         let mut bound_region: Option<String> = None;
-        if let Some(reg) = args.get("bind_region").and_then(Value::as_str) {
-            if !reg.trim().is_empty() {
-                let thermal_case = args
-                    .get("thermal_case")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Channel Thermal");
-                let pressure_case = args.get("pressure_case").and_then(Value::as_str);
-                let d = self.doc.as_mut().ok_or(NO_DOC)?;
-                bind_channel_bcs_to_region(d, &report, reg, thermal_case, pressure_case)?;
-                bound_region = Some(reg.to_string());
-            }
+        if let Some(reg) = reg_arg {
+            let thermal_case = args
+                .get("thermal_case")
+                .and_then(Value::as_str)
+                .unwrap_or("Channel Thermal");
+            let pressure_case = args.get("pressure_case").and_then(Value::as_str);
+            let d = self.doc.as_mut().ok_or(NO_DOC)?;
+            bind_channel_bcs_to_region(d, &report, &reg, thermal_case, pressure_case)?;
+            bound_region = Some(reg);
         }
         Ok(json!({
             "report": report,
@@ -2451,10 +2554,16 @@ impl Server {
             duet_6061_surfacing_tool, duet_home_made, duet_home_made_calibrated, Cutting,
             MachinePlant, ThermalState, ToolModel,
         };
-        let preset_name = args.get("preset").and_then(Value::as_str).unwrap_or("duet_home_made");
+        let preset_name = args
+            .get("preset")
+            .and_then(Value::as_str)
+            .unwrap_or("duet_home_made");
         let preset_tp = args.get("preset_toolpath").and_then(Value::as_str);
         let is_6061_rough = matches!(preset_name, "duet_6061_surfacing" | "duet-6061-surfacing")
-            || matches!(preset_tp, Some("duet-6061-surfacing" | "duet_6061_surfacing"));
+            || matches!(
+                preset_tp,
+                Some("duet-6061-surfacing" | "duet_6061_surfacing")
+            );
         let is_6061_finish = matches!(preset_name, "duet_6061_finish" | "duet-6061-finish")
             || matches!(preset_tp, Some("duet-6061-finish" | "duet_6061_finish"));
 
@@ -2470,18 +2579,24 @@ impl Server {
             },
         };
         let tool: ToolModel = match args.get("tool") {
-            Some(t) if !t.is_null() => serde_json::from_value(t.clone()).map_err(|e| format!("invalid tool: {e}"))?,
+            Some(t) if !t.is_null() => {
+                serde_json::from_value(t.clone()).map_err(|e| format!("invalid tool: {e}"))?
+            }
             _ if is_6061_rough || is_6061_finish => duet_6061_surfacing_tool(),
             _ => ToolModel::default(),
         };
         let cutting: Cutting = match args.get("cutting") {
-            Some(c) if !c.is_null() => serde_json::from_value(c.clone()).map_err(|e| format!("invalid cutting: {e}"))?,
+            Some(c) if !c.is_null() => {
+                serde_json::from_value(c.clone()).map_err(|e| format!("invalid cutting: {e}"))?
+            }
             _ if is_6061_finish => duet_6061_finish_cutting(),
             _ if is_6061_rough => duet_6061_surfacing_cutting(),
             _ => Cutting::default(),
         };
         let thermal: Option<ThermalState> = match args.get("thermal") {
-            Some(t) if !t.is_null() => Some(serde_json::from_value(t.clone()).map_err(|e| format!("invalid thermal: {e}"))?),
+            Some(t) if !t.is_null() => Some(
+                serde_json::from_value(t.clone()).map_err(|e| format!("invalid thermal: {e}"))?,
+            ),
             _ => None,
         };
         let default_tp = if is_6061_finish {
@@ -2504,9 +2619,21 @@ impl Server {
                 other => return Err(format!("unknown preset_toolpath '{other}' (expected exokey-clamp, duet-6061-surfacing, or duet-6061-finish, or supply gcode)")),
             },
         };
-        let model_error_frac = args.get("model_error_frac").and_then(Value::as_f64).unwrap_or(0.15);
+        let model_error_frac = args
+            .get("model_error_frac")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.15);
         let map_n = args.get("map_n").and_then(Value::as_u64).unwrap_or(31) as usize;
-        let result = compensate(&plant, &tool, &cutting, &gcode, model_error_frac, map_n, map_n, thermal.as_ref());
+        let result = compensate(
+            &plant,
+            &tool,
+            &cutting,
+            &gcode,
+            model_error_frac,
+            map_n,
+            map_n,
+            thermal.as_ref(),
+        );
         Ok(json!({
             "stats": result.stats,
             "engagement": result.engagement,
@@ -3111,7 +3238,7 @@ const TOOLS_JSON: &str = r#"[
  {"name":"uq","description":"Run `O(1)`-solve 3D continuum epistemic uncertainty quantification (`QuestionSpec::Uq`): propagates `uncertainties` (or all `uncertainty` statements + `system` `epistemic` closures in the open `.fsm` document) across `metrics` via discrete 3D adjoint sensitivities, returning `p10`, `p50`, `p90`, `std_dev`, and ranked `variance_share` contributors.","inputSchema":{"type":"object","properties":{"uncertainties":{"type":"array","items":{"type":"object"}},"metrics":{"type":"array","items":{"type":"string"}},"dofs":{"type":"integer"},"h":{"type":"number"}}}},
  {"name":"calibrate","description":"Run adjoint Gauss–Newton / Levenberg–Marquardt Bayesian Maximum-A-Posteriori (MAP) inverse calibration (`QuestionSpec::Calibrate`): fuses empirical bench readings (`observations` or `doc.observations`) with Gaussian parameter priors (`priors` or `doc.uncertainties` + `system` `epistemic` closures) in `O(1)` 3D discrete adjoint solves per iteration, computes the Laplace posterior covariance (`posterior_sigma`, `posterior_correlation`, `sigma_reduction_pct`, `reduced_chi2`), and updates the open `.fsm` session document with calibrated parameter means and narrowed posterior standard deviations when `apply` is true (default).","inputSchema":{"type":"object","properties":{"params":{"type":"array","items":{"type":"string"}},"observations":{"type":"array","items":{"type":"object"}},"priors":{"type":"array","items":{"type":"object"}},"bounds":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"max_iters":{"type":"integer"},"dofs":{"type":"integer"},"h":{"type":"number"},"apply":{"type":"boolean"}}}},
  {"name":"optimise","description":"Contract-constrained 3D continuum, additive build-orientation (`solve.build.0`, `solve.build.1`), graded TPMS lattice (`fill.*`), & coupled 0D/1D+3D parameter optimiser: minimises `objective` (`mass_g` default, `compliance`, `max_vm_elem`, `max_displacement`, `max_temp`, `max_layer_peel`, `overhang_fraction`) or maximises fundamental natural frequency (`max_mode_1_hz`) across `params` (or all non-load `let`, `system` design, `solve.build.*`, and `fill.*` grading variables) subject to every `.fsm` `assert` contract (including epistemic quantile contracts `p90.<metric>` / `p10.<metric>`, `max_layer_peel`, `graded.max_layer_peel`, `overhang_fraction`, `overhang_pct`, `max_overhang_deg`, `graded.yield_utilization`, `graded.buckling_utilization`, `mass_saved_pct`, `mode_k`, and `mode_split_12_pct`) using `O(1)` discrete adjoints (`trust_region_sqp_adjoint`). Updates the open session document when `apply` is true (default).","inputSchema":{"type":"object","properties":{"objective":{"type":"string","enum":["mass_g","compliance","max_vm_elem","max_displacement","max_temp","max_mode_1_hz","max_layer_peel","overhang_fraction"]},"params":{"type":"array","items":{"type":"string"}},"bounds":{"type":"object","additionalProperties":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},"max_iters":{"type":"integer"},"dofs":{"type":"integer"},"h":{"type":"number"},"apply":{"type":"boolean"}}}},
- {"name":"analyze_sdf_channel","description":"Extract 2D flow cross-sections (`A(s)`, wetted perimeter `P_w(s)`, hydraulic diameter `D_h(s)`) directly from the open `.fsm` SDF along `axis` (`x|y|z|r`; `r` = radial annular passage `A(r)=2πr·b(r)` about the z axis), march 1D Darcy-Weisbach + Gnielinski convective heat transfer, and optionally bind `Convection` / `Pressure` BCs onto `bind_region`.","inputSchema":{"type":"object","properties":{"axis":{"type":"string","enum":["x","y","z","r"]},"passage_mode":{"type":"string","enum":["auto","interior_void","solid_core"]},"node_id":{"type":"string"},"stations":{"type":"integer"},"span_mm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"slice_h_mm":{"type":"number"},"mass_flow_kg_s":{"type":"number"},"density_kg_m3":{"type":"number"},"viscosity_pa_s":{"type":"number"},"conductivity_w_m_k":{"type":"number"},"cp_j_kg_k":{"type":"number"},"roughness_mm":{"type":"number"},"inlet_pressure_mpa":{"type":"number"},"inlet_temp_c":{"type":"number"},"wall_temp_c":{"type":"number"},"bind_region":{"type":"string"},"thermal_case":{"type":"string"},"pressure_case":{"type":"string"}}}},
+ {"name":"analyze_sdf_channel","description":"Extract 2D flow cross-sections (`A(s)`, wetted perimeter `P_w(s)`, hydraulic diameter `D_h(s)`) or graded-TPMS porous core properties (`passage_mode: \"porous_fill\"` -> `A_core(s)`, `fill_rho`, `K(s)`, `beta(s)`, `a_wet(s)`) directly from the open `.fsm` SDF along `axis` (`x|y|z|r`; `r` = radial annular passage about the z axis), march 1D Darcy-Weisbach / Darcy-Forchheimer + Gnielinski / TPMS convective heat transfer, optionally bind `Convection` / `Pressure` BCs onto `bind_region`, and when `fixed_point: true` iterate 3D P2 steady conduction (+ optional thermo-elastic/pressure clearance feedback) <-> 1D channel with Aitken Δ² relaxation until wall-temperature convergence.","inputSchema":{"type":"object","properties":{"axis":{"type":"string","enum":["x","y","z","r"]},"passage_mode":{"type":"string","enum":["auto","interior_void","solid_core","porous_fill"]},"node_id":{"type":"string"},"stations":{"type":"integer"},"span_mm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"slice_h_mm":{"type":"number"},"mass_flow_kg_s":{"type":"number"},"density_kg_m3":{"type":"number"},"viscosity_pa_s":{"type":"number"},"conductivity_w_m_k":{"type":"number"},"cp_j_kg_k":{"type":"number"},"roughness_mm":{"type":"number"},"inlet_pressure_mpa":{"type":"number"},"inlet_temp_c":{"type":"number"},"wall_temp_c":{"type":"number"},"bind_region":{"type":"string"},"thermal_case":{"type":"string"},"pressure_case":{"type":"string"},"fixed_point":{"type":"boolean"},"tol_c":{"type":"number"},"max_iters":{"type":"integer"},"compliance_feedback":{"type":"boolean"},"dofs":{"type":"integer"},"h":{"type":"number"},"persist_channel":{"type":"boolean"}}}},
  {"name":"export","description":"Mesh or slice-stack the session document (facts, and artifact bytes base64 when stl/mf are requested; pass `slices: true` for 2D `<s:slicestack>` export).","inputSchema":{"type":"object","properties":{"h":{"type":"number"},"layer_h":{"type":"number"},"slices":{"type":"boolean"},"adaptive":{"type":"boolean"},"solid_only":{"type":"boolean"},"stl":{"type":"boolean"},"mf":{"type":"boolean"}}}},
  {"name":"list_coupled_systems","description":"List all available CoupledEngineeringSystem models, including any user-authored declarative `system <id> { ... }` block in the open `.fsm` document plus built-in reference packs.","inputSchema":{"type":"object","additionalProperties":false}},
  {"name":"solve_coupled_system","description":"Solve a CoupledEngineeringSystem (defaults to the open `.fsm` document's declarative `system` block when present) at `design_p` and `epistemic_theta` via monolithic Newton + Dual-AD + Sparse Adjoint `dΦ/dp` + FOSM `p10/p50/p90` UQ, and project bound 0D/1D profiles onto the 3D `.fsm` session document (`sync_cad: true`).","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"sync_cad":{"type":"boolean"}}}},

@@ -104,8 +104,8 @@ support sz pin_z fixed=z
 temperature top_t heat_top temp=320
 temperature bot_t heat_bot temp=320
 "#);
-    let bimet_th =
-        analyse(&bimet_thermal_doc, Resolution::Size(1.8), now).expect("bi-metallic thermal solves");
+    let bimet_th = analyse(&bimet_thermal_doc, Resolution::Size(1.8), now)
+        .expect("bi-metallic thermal solves");
     let homo_th =
         analyse(&homo_thermal_doc, Resolution::Size(1.8), now).expect("homo thermal solves");
     let bimet_th_case = &bimet_th.cases[0];
@@ -181,10 +181,8 @@ support rim rim_support fixed=xyz
 load bolts bolt_clamp preload=24000 axis=(0, 0, 1)
 "#);
 
-    let pinch_12k =
-        analyse(&pinch_12k_doc, Resolution::Size(2.0), now).expect("pinch 12k solves");
-    let pinch_24k =
-        analyse(&pinch_24k_doc, Resolution::Size(2.0), now).expect("pinch 24k solves");
+    let pinch_12k = analyse(&pinch_12k_doc, Resolution::Size(2.0), now).expect("pinch 12k solves");
+    let pinch_24k = analyse(&pinch_24k_doc, Resolution::Size(2.0), now).expect("pinch 24k solves");
     let p12 = &pinch_12k.cases[0];
     let p24 = &pinch_24k.cases[0];
     let pinch_disp_ratio = p24.max_displacement / p12.max_displacement;

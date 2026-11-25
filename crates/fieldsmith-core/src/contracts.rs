@@ -156,8 +156,45 @@ pub fn resolve_assert_metric(
             "conventional_cutting_mm" => Ok(mt.engagement.conventional_cutting_mm),
             "climb_frac_pct" => Ok(mt.engagement.climb_frac_pct),
             "conventional_frac_pct" => Ok(mt.engagement.conventional_frac_pct),
-            "bidirectional_nod_risk" => Ok(if mt.engagement.bidirectional_nod_risk { 1.0 } else { 0.0 }),
+            "bidirectional_nod_risk" => Ok(if mt.engagement.bidirectional_nod_risk {
+                1.0
+            } else {
+                0.0
+            }),
             other => Err(format!("unknown machine @assert metric 'machine.{other}'")),
+        };
+    }
+    if let Some(ckey) = m.strip_prefix("channel.") {
+        let ch = a
+            .channel
+            .as_ref()
+            .ok_or_else(|| format!("metric '{m}' requires a `channel` statement"))?;
+        return match ckey.trim() {
+            "converged" => Ok(if ch.converged { 1.0 } else { 0.0 }),
+            "iterations" => Ok(ch.iterations as f64),
+            "wall_residual_c" => Ok(ch.final_wall_residual_c),
+            "q_1d_w" => Ok(ch.q_1d_w),
+            "q_3d_w" => Ok(ch.q_3d_w),
+            "energy_balance_rel_err" => Ok(ch.energy_balance_rel_err),
+            "energy_balance_pct" => Ok(100.0 * ch.energy_balance_rel_err),
+            "pressure_drop_mpa" => Ok(ch.profile.viscous_pressure_drop_mpa),
+            "pressure_drop_kpa" => Ok(ch.profile.viscous_pressure_drop_mpa * 1e3),
+            "outlet_pressure_mpa" => Ok(ch.profile.outlet_pressure_mpa),
+            "outlet_temp_c" => Ok(ch.profile.outlet_temp_c),
+            "mean_bulk_temp_c" => Ok(ch.profile.mean_bulk_temp_c),
+            "mean_h_conv" => Ok(ch.profile.mean_h_conv_w_m2_k),
+            "mean_dh_mm" => Ok(ch.profile.mean_hydraulic_diameter_mm),
+            "min_area_mm2" => Ok(ch.profile.min_area_mm2),
+            "max_area_mm2" => Ok(ch.profile.max_area_mm2),
+            "wall_max_c" => Ok(ch.converged_wall_max_c),
+            "wall_mean_c" => Ok(ch.converged_wall_mean_c),
+            "initial_wall_max_c" => Ok(ch.initial_wall_max_c),
+            "max_clearance_change_um" => Ok(ch.max_clearance_change_um),
+            "fill_rho_mean" => Ok(ch.profile.mean_fill_rho.unwrap_or(0.0)),
+            "fill_porosity_mean" => Ok(ch.profile.mean_porosity.unwrap_or(0.0)),
+            "fill_perm_mean_mm2" => Ok(ch.profile.mean_permeability_mm2.unwrap_or(0.0)),
+            "fill_awet_mean_per_mm" => Ok(ch.profile.mean_wetted_area_per_mm.unwrap_or(0.0)),
+            other => Err(format!("unknown channel @assert metric 'channel.{other}'")),
         };
     }
     if m == "mode_split_12_pct" {
@@ -509,7 +546,9 @@ pub fn resolve_assert_metric(
                 })?;
             (c, Some(case_part))
         } else {
-            return Err(format!("metric '{m}': no solved case matching '{case_part}'"));
+            return Err(format!(
+                "metric '{m}': no solved case matching '{case_part}'"
+            ));
         };
         if case.hertz_reports.is_empty() {
             return Err(format!(
@@ -557,9 +596,9 @@ pub fn resolve_assert_metric(
             (None, sf.trim())
         } else {
             let rest_mat = field.strip_prefix("mat.").unwrap();
-            let (mid, sf) = rest_mat.split_once('.').ok_or_else(|| {
-                format!("metric '{m}': expected mat.<material_id>.<field>")
-            })?;
+            let (mid, sf) = rest_mat
+                .split_once('.')
+                .ok_or_else(|| format!("metric '{m}': expected mat.<material_id>.<field>"))?;
             (Some(mid.trim()), sf.trim())
         };
         if let Some(ms) = if let Some(mid) = mat_target {
@@ -579,7 +618,9 @@ pub fn resolve_assert_metric(
                 "max_uz" | "bow_z" => Ok(ms.max_uz),
                 "mass_g" => Ok(ms.mass_g),
                 "volume_mm3" | "vol_mm3" => Ok(ms.volume_mm3),
-                _ => Err(format!("unknown per-material @assert field '{sub_field}' in '{m}'")),
+                _ => Err(format!(
+                    "unknown per-material @assert field '{sub_field}' in '{m}'"
+                )),
             };
         } else if mat_target.is_none() {
             // Single-material fallback when `material_summaries` is omitted on single-volume parts.
@@ -596,7 +637,9 @@ pub fn resolve_assert_metric(
                 "volume_mm3" | "vol_mm3" => Ok((0..a.mesh.tets.len())
                     .map(|e| a.mesh.tet_volume(e).abs())
                     .sum()),
-                _ => Err(format!("unknown per-material @assert field '{sub_field}' in '{m}'")),
+                _ => Err(format!(
+                    "unknown per-material @assert field '{sub_field}' in '{m}'"
+                )),
             };
         } else {
             return Err(format!(
@@ -1134,7 +1177,10 @@ assert \"Wedged Hertz stays below yield\" metric=\"hertz_yield_sf:socket_rim\" t
             verify_document(&doc_6061, None, Resolution::Dofs(8_000), zero_clock)
                 .expect("verify 6061");
         assert!(a_6061.cases[0].hertz_reports[0].brinells);
-        assert!(!rep_6061.outcomes[2].passed, "expected Al 6061 hertz_yield_sf < 1.0 to fail");
+        assert!(
+            !rep_6061.outcomes[2].passed,
+            "expected Al 6061 hertz_yield_sf < 1.0 to fail"
+        );
 
         // Swap primary plate material to Al 7075-T6: wedged Hertz p0 (~319.6 MPa) < yield (503 MPa) -> elastic!
         let mut doc_7075 = doc.clone();

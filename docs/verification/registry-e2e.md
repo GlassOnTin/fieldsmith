@@ -19,18 +19,18 @@ this is a filesystem check rather than a browser probe.
 
 | Check | Result | Measured |
 | :-- | :-- | :-- |
-| every example header @fsm_path resolves | pass | 56 declared, 0 dead
-| every example header @doc_path resolves | pass | 34 declared, 0 dead
-| every DEFAULT_FSM_PATHS value resolves | pass | 56 entries, 0 dead
-| every DEFAULT_DOC_PATHS value resolves | pass | 32 entries, 0 dead
-| every shipped example has resolvable .fsm coverage (header or map) | pass | 56 examples, 0 without coverage
+| every example header @fsm_path resolves | pass | 57 declared, 0 dead
+| every example header @doc_path resolves | pass | 35 declared, 0 dead
+| every DEFAULT_FSM_PATHS value resolves | pass | 57 entries, 0 dead
+| every DEFAULT_DOC_PATHS value resolves | pass | 33 entries, 0 dead
+| every shipped example has resolvable .fsm coverage (header or map) | pass | 57 examples, 0 without coverage
 | no orphan fallback-map keys (every key is a shipped example) | pass | 0 orphan
-| every example header @verification_refs resolves | pass | 114 declared, 0 dead
-| every DEFAULT_VERIFICATION_REFS value resolves | pass | 113 entries, 0 dead
-| verification badges are honest (no PASS claim without a shipped reference; pending never claims PASS) | pass | 45 claim verification, 0 pending, 0 dishonest
+| every example header @verification_refs resolves | pass | 115 declared, 0 dead
+| every DEFAULT_VERIFICATION_REFS value resolves | pass | 114 entries, 0 dead
+| verification badges are honest (no PASS claim without a shipped reference; pending never claims PASS) | pass | 46 claim verification, 0 pending, 0 dishonest
 | fallback-map entries mirror the literate header (no map↔header contradiction) | pass | 0 divergent
-| category fallback mirrors the literate header @category | pass | 56 categorised, 0 divergent
-| registry scan completed | pass | 56 examples, 32 doc-map / 56 fsm-map entries
+| category fallback mirrors the literate header @category | pass | 57 categorised, 0 divergent
+| registry scan completed | pass | 57 examples, 33 doc-map / 57 fsm-map entries
 
 ## Verification honesty
 

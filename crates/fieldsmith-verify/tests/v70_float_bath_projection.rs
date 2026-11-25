@@ -20,9 +20,15 @@ fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let text = result["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("missing text content for {name}: {reply}"));
@@ -32,9 +38,7 @@ fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, V
 
 /// Station coordinates parsed from a `lerp(y, s0, v0, s1, v1, …)` expression.
 fn lerp_stations(expr: &str) -> Vec<f64> {
-    let body = expr
-        .trim_start_matches("lerp(y,")
-        .trim_end_matches(')');
+    let body = expr.trim_start_matches("lerp(y,").trim_end_matches(')');
     body.split(',')
         .enumerate()
         .filter(|(i, _)| i % 2 == 0)
@@ -62,14 +66,30 @@ fn v70_report() {
     assert!(!open_err, "open T8 failed: {open}");
     let (solve_err, solve) = mcp_tool_call(&mut srv, 2, "solve_coupled_system", json!({}));
     assert!(!solve_err, "solve_coupled_system T8 failed: {solve}");
-    assert_eq!(solve["synced_to_cad_doc"], json!(true), "expected sync_cad projection: {solve}");
+    assert_eq!(
+        solve["synced_to_cad_doc"],
+        json!(true),
+        "expected sync_cad projection: {solve}"
+    );
 
-    let state: Vec<f64> = solve["analysis"]["state"].as_array().expect("state")
-        .iter().map(|v| v.as_f64().expect("state f64")).collect();
-    let design_p: Vec<f64> = solve["analysis"]["design_p"].as_array().expect("design_p")
-        .iter().map(|v| v.as_f64().expect("design f64")).collect();
-    let theta: Vec<f64> = solve["analysis"]["epistemic_theta"].as_array().expect("theta")
-        .iter().map(|v| v.as_f64().expect("theta f64")).collect();
+    let state: Vec<f64> = solve["analysis"]["state"]
+        .as_array()
+        .expect("state")
+        .iter()
+        .map(|v| v.as_f64().expect("state f64"))
+        .collect();
+    let design_p: Vec<f64> = solve["analysis"]["design_p"]
+        .as_array()
+        .expect("design_p")
+        .iter()
+        .map(|v| v.as_f64().expect("design f64"))
+        .collect();
+    let theta: Vec<f64> = solve["analysis"]["epistemic_theta"]
+        .as_array()
+        .expect("theta")
+        .iter()
+        .map(|v| v.as_f64().expect("theta f64"))
+        .collect();
 
     let (_, insp) = mcp_tool_call(&mut srv, 3, "inspect", json!({}));
     let spout_expr = insp["temperatures"]
@@ -80,14 +100,19 @@ fn v70_report() {
     r.check(Check::absolute(
         "Synced hot_spout BC is a continuous lerp(y, …) field",
         1.0,
-        if spout_expr.starts_with("lerp(y,") { 1.0 } else { 0.0 },
+        if spout_expr.starts_with("lerp(y,") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     let f = SpatialFn::compile(spout_expr).expect("synced spout temp_fn compiles");
 
     // Independent reference: recompute the upstream lateral temperature from the converged state.
-    let sys = FloatBathCoaterDesignSystem::new(CffCase::uk5_reference().expect("uk5 reference case"), 10);
+    let sys =
+        FloatBathCoaterDesignSystem::new(CffCase::uk5_reference().expect("uk5 reference case"), 10);
     let vf = sys.extract_visual_fields(&state, &design_p, &theta);
     let ny = vf.ny;
     let r_ny = vf.r_ny;
@@ -99,7 +124,11 @@ fn v70_report() {
     let mut t_min = f64::INFINITY;
     let mut t_max = f64::NEG_INFINITY;
     for (j, &y) in y0.iter().enumerate().take(ny) {
-        let t = if j < r_ny { vf.glass_temp_c[0][j] } else { vf.tin_temp_c[0][j] };
+        let t = if j < r_ny {
+            vf.glass_temp_c[0][j]
+        } else {
+            vf.tin_temp_c[0][j]
+        };
         let y3d = -32.0 + 64.0 * (y - y_min) / span;
         let got = f.eval([0.0, y3d, 0.0]);
         max_rel_err = max_rel_err.max(((got - t) / t).abs());
@@ -136,7 +165,9 @@ fn v70_report() {
 
     let (fea_err, fea) = mcp_tool_call(&mut srv, 4, "solve", json!({"kind":"solve","h":4.0}));
     assert!(!fea_err, "3D FEA solve after T8 projection failed: {fea}");
-    let vm = fea["single"]["cases"][0]["max_von_mises"].as_f64().expect("max_von_mises");
+    let vm = fea["single"]["cases"][0]["max_von_mises"]
+        .as_f64()
+        .expect("max_von_mises");
     r.check(Check::absolute(
         "3D thermo-elastic stress finite and positive under projected spout field",
         1.0,

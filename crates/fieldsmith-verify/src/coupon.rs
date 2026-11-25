@@ -843,7 +843,7 @@ pub fn run(spec: &CouponSpec) -> CouponResult {
         l - band,
         eps_full.unwrap_or(f64::NAN)
     ));
-        log.push(format!(
+    log.push(format!(
             "RESULT family={:?} mode={:?} rho={} cell={} n={} hmul={} band={} dofs={} rho_mesh={:.5} E_int={} E_full={} yield_ratio={:.5} buckling_ratio={:.5} iters={} secs={:.1}",
             spec.family,
             spec.mode,

@@ -364,6 +364,8 @@ pub struct SingleResult {
     pub transient: Vec<TransientCaseReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<fieldsmith_core::declarative_system::DeclarativeSystemVisual>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<fieldsmith_core::channel::CoupledChannelResult>,
 }
 
 /// Solid inter-layer peel and mass summary attached to [`SingleResult`] when `solve build=(...)`

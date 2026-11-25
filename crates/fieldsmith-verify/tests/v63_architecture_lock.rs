@@ -264,6 +264,7 @@ fn v63_architecture_lock() {
                     && reparsed.hertz_contacts == doc.hertz_contacts
                     && reparsed.hx == doc.hx
                     && reparsed.machine_block == doc.machine_block
+                    && reparsed.channel == doc.channel
                 {
                     out.roundtripped = true;
                 } else {

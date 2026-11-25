@@ -330,10 +330,7 @@ pub enum SketchMacro {
         start_angle_deg: f64,
     },
     /// Replace a sharp corner point shared by two straight segments with a tangent arc of `radius`.
-    FilletCorner {
-        point_id: String,
-        radius: f64,
-    },
+    FilletCorner { point_id: String, radius: f64 },
 }
 
 /// Complete parametric 2D sketch definition.
@@ -598,11 +595,7 @@ impl ParametricSketch {
         // 4. Width & Height distances (2 eqs) -> Total 8 independent equations!
         self.constraints.push(SketchConstraint {
             id: format!("{id}_fix_origin"),
-            kind: SketchConstraintKind::Fixed {
-                point: p0,
-                x,
-                y,
-            },
+            kind: SketchConstraintKind::Fixed { point: p0, x, y },
         });
         self.constraints.push(SketchConstraint {
             id: format!("{id}_horiz_bot"),
@@ -1581,10 +1574,7 @@ fn resolve_pair_xy(
             .iter()
             .find(|s| s.id == seg_id)
             .ok_or_else(|| format!("unknown sketch segment '{seg_id}'"))?;
-        Ok((
-            pt_xy(sk, x, vmap, &seg.p1)?,
-            pt_xy(sk, x, vmap, &seg.p2)?,
-        ))
+        Ok((pt_xy(sk, x, vmap, &seg.p1)?, pt_xy(sk, x, vmap, &seg.p2)?))
     } else if let (Some(a), Some(b)) = (p1, p2) {
         Ok((pt_xy(sk, x, vmap, a)?, pt_xy(sk, x, vmap, b)?))
     } else {
@@ -1664,7 +1654,11 @@ fn eval_residuals(
                 r.push(a[1] - b[1]);
                 row_ids.push(c.id.clone());
             }
-            SketchConstraintKind::Fixed { point, x: tx, y: ty } => {
+            SketchConstraintKind::Fixed {
+                point,
+                x: tx,
+                y: ty,
+            } => {
                 let p = pt_xy(sk, x, vmap, point)?;
                 let p0 = pt_xy(sk, initial_x, vmap, point)?;
                 r.push(p[0] - blend(*tx, p0[0]));
@@ -1673,14 +1667,26 @@ fn eval_residuals(
                 row_ids.push(c.id.clone());
             }
             SketchConstraintKind::Horizontal { segment, p1, p2 } => {
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 r.push(b[1] - a[1]);
                 row_ids.push(c.id.clone());
             }
             SketchConstraintKind::Vertical { segment, p1, p2 } => {
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 r.push(b[0] - a[0]);
                 row_ids.push(c.id.clone());
             }
@@ -1748,8 +1754,14 @@ fn eval_residuals(
                 p2,
             } => {
                 let pm = pt_xy(sk, x, vmap, point)?;
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 r.push(pm[0] - 0.5 * (a[0] + b[0]));
                 row_ids.push(c.id.clone());
                 r.push(pm[1] - 0.5 * (a[1] + b[1]));
@@ -1807,8 +1819,14 @@ fn eval_residuals(
                 value,
                 ..
             } => {
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 let (a0, b0) = resolve_pair_xy(
                     sk,
                     initial_x,
@@ -1829,8 +1847,14 @@ fn eval_residuals(
                 value,
                 ..
             } => {
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 let (a0, b0) = resolve_pair_xy(
                     sk,
                     initial_x,
@@ -1852,8 +1876,14 @@ fn eval_residuals(
                 value,
                 ..
             } => {
-                let (a, b) =
-                    resolve_pair_xy(sk, x, vmap, segment.as_deref(), p1.as_deref(), p2.as_deref())?;
+                let (a, b) = resolve_pair_xy(
+                    sk,
+                    x,
+                    vmap,
+                    segment.as_deref(),
+                    p1.as_deref(),
+                    p2.as_deref(),
+                )?;
                 let (a0, b0) = resolve_pair_xy(
                     sk,
                     initial_x,
@@ -1888,7 +1918,9 @@ fn eval_residuals(
                 };
                 let target_rad = degrees.to_radians();
                 // Wrap angle difference into (-pi, pi] and scale by chord length l1
-                let diff = (ang_actual - target_rad).sin().atan2((ang_actual - target_rad).cos());
+                let diff = (ang_actual - target_rad)
+                    .sin()
+                    .atan2((ang_actual - target_rad).cos());
                 r.push(diff * l1);
                 row_ids.push(c.id.clone());
             }
@@ -2104,8 +2136,7 @@ pub fn compile_sketch_profiles(
     let mut loops: Vec<Vec<ProfileVertex>> = Vec::new();
 
     // 1. Chain non-construction segments into closed polygonal/arc loops
-    let active_segs: Vec<&SketchSegment> =
-        sk.segments.iter().filter(|s| !s.construction).collect();
+    let active_segs: Vec<&SketchSegment> = sk.segments.iter().filter(|s| !s.construction).collect();
     let mut visited = vec![false; active_segs.len()];
 
     for start_idx in 0..active_segs.len() {
@@ -2130,8 +2161,7 @@ pub fn compile_sketch_profiles(
         let mut cur_id = first.p2.as_str();
 
         loop {
-            if ((cur_xy[0] - start_xy[0]).powi(2) + (cur_xy[1] - start_xy[1]).powi(2)).sqrt()
-                < 1e-4
+            if ((cur_xy[0] - start_xy[0]).powi(2) + (cur_xy[1] - start_xy[1]).powi(2)).sqrt() < 1e-4
                 && chain.len() >= 2
             {
                 loops.push(ensure_ccw_loop(chain));
@@ -3085,11 +3115,8 @@ pub fn sync_sketch_features(doc: &mut Document) -> Result<(), String> {
     if doc.sketch_features.is_empty() {
         return Ok(());
     }
-    let let_pairs: Vec<(String, f64)> = doc
-        .lets
-        .iter()
-        .map(|l| (l.name.clone(), l.value))
-        .collect();
+    let let_pairs: Vec<(String, f64)> =
+        doc.lets.iter().map(|l| (l.name.clone(), l.value)).collect();
     let bindings = doc.sketch_features.clone();
     for b in &bindings {
         let mut sk = doc
@@ -3141,7 +3168,8 @@ pub fn apply_sketch_feature_to_document(
     // lone `Subtract` would report success yet leave an empty part that later fails to mesh
     // or solve ("document has no solid"). Reject early, before any mutation, so the UI can
     // surface an actionable message and the document stays empty.
-    if req.operation.is_subtractive() && !doc.root.iter().any(|n| !n.suppressed && n.op == Op::Add) {
+    if req.operation.is_subtractive() && !doc.root.iter().any(|n| !n.suppressed && n.op == Op::Add)
+    {
         let kind = match req.operation {
             SketchFeatureOp::PocketCut { .. } => "pocket cut",
             SketchFeatureOp::RevolveCut { .. } => "revolve cut",
@@ -3168,11 +3196,8 @@ pub fn apply_sketch_feature_to_document(
             });
         }
     }
-    let let_pairs: Vec<(String, f64)> = doc
-        .lets
-        .iter()
-        .map(|l| (l.name.clone(), l.value))
-        .collect();
+    let let_pairs: Vec<(String, f64)> =
+        doc.lets.iter().map(|l| (l.name.clone(), l.value)).collect();
 
     // 2. Load preset or existing sketch if requested, and apply `on` plane override
     let mut sketch = if let Some(preset_name) = req.preset.as_deref() {
@@ -3264,7 +3289,11 @@ pub fn apply_sketch_feature_to_document(
     )?;
 
     // 5. Persist solved `ParametricSketch` and `SketchFeatureBinding` on `doc`
-    if let Some(slot) = doc.sketches.iter_mut().find(|s| s.id == persisted_sketch_id) {
+    if let Some(slot) = doc
+        .sketches
+        .iter_mut()
+        .find(|s| s.id == persisted_sketch_id)
+    {
         *slot = report.solved_sketch.clone();
     } else {
         doc.sketches.push(report.solved_sketch.clone());
@@ -3324,14 +3353,24 @@ mod tests {
     fn pocket_cut_on_empty_document_is_rejected() {
         let mut doc = empty_doc();
         let req = feature_request(
-            SketchFeatureOp::PocketCut { depth: 8.0, through_all: false, blend: 0.0 },
+            SketchFeatureOp::PocketCut {
+                depth: 8.0,
+                through_all: false,
+                blend: 0.0,
+            },
             "flanged_mounting_bracket",
         );
         let err = apply_sketch_feature_to_document(&mut doc, &req)
             .expect_err("a pocket cut with no solid to cut from must be rejected");
-        assert!(err.contains("solid"), "error should name the missing solid, got: {err}");
+        assert!(
+            err.contains("solid"),
+            "error should name the missing solid, got: {err}"
+        );
         // The rejected path stages no node and persists no sketch or binding.
-        assert!(doc.root.is_empty(), "no dangling subtract node may be created");
+        assert!(
+            doc.root.is_empty(),
+            "no dangling subtract node may be created"
+        );
         assert!(doc.sketches.is_empty());
         assert!(doc.sketch_features.is_empty());
     }
@@ -3340,13 +3379,22 @@ mod tests {
     fn revolve_cut_on_empty_document_is_rejected() {
         let mut doc = empty_doc();
         let req = feature_request(
-            SketchFeatureOp::RevolveCut { angle_deg: 360.0, blend: 0.0 },
+            SketchFeatureOp::RevolveCut {
+                angle_deg: 360.0,
+                blend: 0.0,
+            },
             "turned_aerospace_spool",
         );
         let err = apply_sketch_feature_to_document(&mut doc, &req)
             .expect_err("a revolve cut with no solid to cut from must be rejected");
-        assert!(err.contains("solid"), "error should name the missing solid, got: {err}");
-        assert!(doc.root.is_empty(), "no dangling subtract node may be created");
+        assert!(
+            err.contains("solid"),
+            "error should name the missing solid, got: {err}"
+        );
+        assert!(
+            doc.root.is_empty(),
+            "no dangling subtract node may be created"
+        );
         assert!(doc.sketch_features.is_empty());
     }
 
@@ -3355,7 +3403,11 @@ mod tests {
         // The additive "start from a sketch" path must keep working on an empty doc.
         let mut doc = empty_doc();
         let req = feature_request(
-            SketchFeatureOp::BossExtrude { height: 10.0, blend: 0.0, symmetric: false },
+            SketchFeatureOp::BossExtrude {
+                height: 10.0,
+                blend: 0.0,
+                symmetric: false,
+            },
             "flanged_mounting_bracket",
         );
         let summary = apply_sketch_feature_to_document(&mut doc, &req)
@@ -3372,7 +3424,11 @@ mod tests {
         )
         .expect("parse host doc");
         let req = feature_request(
-            SketchFeatureOp::PocketCut { depth: 6.0, through_all: false, blend: 0.0 },
+            SketchFeatureOp::PocketCut {
+                depth: 6.0,
+                through_all: false,
+                blend: 0.0,
+            },
             "flanged_mounting_bracket",
         );
         let summary = apply_sketch_feature_to_document(&mut doc, &req)

@@ -53,7 +53,11 @@ fn v62_report() {
     r.check(Check::absolute(
         "Hydrophilic rise (+) / hydrophobic depression (−) sign inversion",
         1.0,
-        if h_philic > 0.0 && h_phobic < 0.0 { 1.0 } else { 0.0 },
+        if h_philic > 0.0 && h_phobic < 0.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -95,7 +99,11 @@ fn v62_report() {
     r.check(Check::absolute(
         "Capillary wick housing stress σ_vm ≥ 0.05 MPa (@assert)",
         1.0,
-        if case.solve.converged && case.max_vm_elem >= 0.05 { 1.0 } else { 0.0 },
+        if case.solve.converged && case.max_vm_elem >= 0.05 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));

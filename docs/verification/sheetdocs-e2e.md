@@ -15,13 +15,13 @@ docsclaims.mjs (front-door claims).
 
 | Check | Result | Measured |
 | :-- | :-- | :-- |
-| every shipped sheet is indexed in docs/README.md | pass | 56 sheets, 56 indexed, 0 missing
-| every markdown mirror corresponds to a shipped sheet | pass | 56 mirrors, 0 orphan
+| every shipped sheet is indexed in docs/README.md | pass | 57 sheets, 57 indexed, 0 missing
+| every markdown mirror corresponds to a shipped sheet | pass | 57 mirrors, 0 orphan
 | every mirror "Verification Reports" path resolves | pass | 0 dead
-| every mirror "Verified by V#" claim is shipped | pass | 45 claiming mirrors, 0 unshipped
+| every mirror "Verified by V#" claim is shipped | pass | 46 claiming mirrors, 0 unshipped
 | every mirror "Verified by V#" agrees with its Verification Reports | pass | 0 mismatched
-| every indexed sheet has a markdown mirror | pass | 56 indexed, 0 without a mirror
-| sheet-docs scan completed | pass | 56 sheets, 56 mirrors, 56 indexed, 45 claiming mirrors
+| every indexed sheet has a markdown mirror | pass | 57 indexed, 0 without a mirror
+| sheet-docs scan completed | pass | 57 sheets, 57 mirrors, 57 indexed, 46 claiming mirrors
 
 ## Limits
 

@@ -147,14 +147,23 @@ fn peak_sxx(
                 }
             }
             if let Some((lo, hi)) = window {
-                if cen[0] < lo[0] || cen[0] > hi[0] || cen[1] < lo[1] || cen[1] > hi[1] || cen[2] < lo[2] || cen[2] > hi[2] {
+                if cen[0] < lo[0]
+                    || cen[0] > hi[0]
+                    || cen[1] < lo[1]
+                    || cen[1] > hi[1]
+                    || cen[2] < lo[2]
+                    || cen[2] > hi[2]
+                {
                     return None;
                 }
             }
             let s = element_stress(&a.mesh, &c.u, e, young[e], mat.nu, xi);
             Some((s[0], cen))
         })
-        .fold((f64::MIN, [0.0; 3]), |acc, x| if x.0 > acc.0 { x } else { acc })
+        .fold(
+            (f64::MIN, [0.0; 3]),
+            |acc, x| if x.0 > acc.0 { x } else { acc },
+        )
 }
 
 /// Run a mesh-convergence ladder, freeing each analysis before the next so peak RSS is bounded by
@@ -199,7 +208,14 @@ fn run_ladder(
         );
         eprintln!(
             "[rung h={}] tets={} dofs={} iters={} kt={:.4} peak={:.3} rss={:.0}MiB hwm={:.0}MiB",
-            rung.h, rung.tets, rung.dofs, rung.iterations, rung.kt, rung.peak, rung.rss_mib, rung.hwm_mib,
+            rung.h,
+            rung.tets,
+            rung.dofs,
+            rung.iterations,
+            rung.kt,
+            rung.peak,
+            rung.rss_mib,
+            rung.hwm_mib,
         );
         rungs.push(rung);
         // Free this rung's mesh + solution before allocating the next, finer one, and return the
@@ -306,7 +322,11 @@ fn v75_report() {
     r.check(Check::absolute(
         "Tension mesh convergence: finest rung closer to Heywood than coarsest (upward trend)",
         1.0,
-        if (kt_tens_p2 - HEYWOOD_KT).abs() < (t_coarsest.kt - HEYWOOD_KT).abs() { 1.0 } else { 0.0 },
+        if (kt_tens_p2 - HEYWOOD_KT).abs() < (t_coarsest.kt - HEYWOOD_KT).abs() {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -329,7 +349,10 @@ fn v75_report() {
     // monotonically. Summarise them as a convergence band and test the claim against its upper
     // edge (the least-conservative continuum reading), so the finding is robust to the scatter.
     let kt_bend_min = b_rungs.iter().map(|x| x.kt).fold(f64::INFINITY, f64::min);
-    let kt_bend_max = b_rungs.iter().map(|x| x.kt).fold(f64::NEG_INFINITY, f64::max);
+    let kt_bend_max = b_rungs
+        .iter()
+        .map(|x| x.kt)
+        .fold(f64::NEG_INFINITY, f64::max);
     let kt_bend_mean = b_rungs.iter().map(|x| x.kt).sum::<f64>() / b_rungs.len() as f64;
     let band_spread = (kt_bend_max - kt_bend_min) / kt_bend_mean;
 
@@ -373,7 +396,11 @@ fn v75_report() {
     r.check(Check::absolute(
         "exokey full notched von Mises SF_flexural = 345/139.874 = 2.466 (>= 2.0 gate)",
         1.0,
-        if FLEX_ULT_MPA / EXOKEY_SIGMA_EQ_MPA >= 2.0 { 1.0 } else { 0.0 },
+        if FLEX_ULT_MPA / EXOKEY_SIGMA_EQ_MPA >= 2.0 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -478,7 +505,10 @@ fn v75_report() {
          wrong claim for a conservative handbook divergence.",
     );
     r.section("Tension mesh-convergence ladder (memory-bounded)", t_rows);
-    r.section("Bending mesh-convergence ladder (y ≥ 0 half-model, memory-bounded)", b_rows);
+    r.section(
+        "Bending mesh-convergence ladder (y ≥ 0 half-model, memory-bounded)",
+        b_rows,
+    );
     r.section(
         "Memory cap",
         format!(

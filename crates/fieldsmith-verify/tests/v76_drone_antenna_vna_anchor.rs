@@ -13,8 +13,8 @@
 //! that gap is named in the report. The engine treats a real trace and this synthetic one identically.
 
 use fieldsmith_solve::antenna::{
-    analyze_drone_antenna, anchor_drone_antenna_to_trace, compare_vna_traces, format_touchstone_s2p,
-    parse_touchstone_vna, DroneAntennaDesignSpec,
+    analyze_drone_antenna, anchor_drone_antenna_to_trace, compare_vna_traces,
+    format_touchstone_s2p, parse_touchstone_vna, DroneAntennaDesignSpec,
 };
 use fieldsmith_verify::{Check, Report};
 
@@ -42,12 +42,18 @@ fn synthetic_reference_s1p(spec: &DroneAntennaDesignSpec) -> String {
 }
 
 /// Markdown table of the per-band before/after comparison.
-fn compare_table(before: &fieldsmith_solve::antenna::VnaTraceCompareReport, after: &fieldsmith_solve::antenna::VnaTraceCompareReport) -> String {
+fn compare_table(
+    before: &fieldsmith_solve::antenna::VnaTraceCompareReport,
+    after: &fieldsmith_solve::antenna::VnaTraceCompareReport,
+) -> String {
     let mut s = String::from(
         "| Band | Resonance sim→meas (GHz) | Detune before→after (MHz) | S₁₁ at target sim/meas (dB) | VSWR sim/meas | RMS S₁₁ error before→after (dB) |\n\
          | :-- | :-- | --: | :-- | :-- | --: |\n",
     );
-    for (b, a) in [(&before.low_band, &after.low_band), (&before.high_band, &after.high_band)] {
+    for (b, a) in [
+        (&before.low_band, &after.low_band),
+        (&before.high_band, &after.high_band),
+    ] {
         s.push_str(&format!(
             "| {} | {:.4} → {:.4} | {:+.1} → {:+.1} | {:.1} / {:.1} | {:.2} / {:.2} | {:.2} → {:.2} |\n",
             a.band_label,
@@ -89,7 +95,11 @@ fn v76_report() {
     r.check(Check::absolute(
         "Reference trace is labelled SYNTHETIC (not a measurement)",
         1.0,
-        if s1p.contains("SYNTHETIC REFERENCE") && s1p.contains("NOT a measured") { 1.0 } else { 0.0 },
+        if s1p.contains("SYNTHETIC REFERENCE") && s1p.contains("NOT a measured") {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -99,14 +109,22 @@ fn v76_report() {
     r.check(Check::absolute(
         "Import round-trip: reference model vs its own trace RMS S₁₁ error < 0.05 dB",
         1.0,
-        if self_cmp.overall_rms_s11_err_db < 0.05 { 1.0 } else { 0.0 },
+        if self_cmp.overall_rms_s11_err_db < 0.05 {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
     r.check(Check::absolute(
         "Compare reports overlap in both bands",
         1.0,
-        if self_cmp.low_band.has_overlap && self_cmp.high_band.has_overlap { 1.0 } else { 0.0 },
+        if self_cmp.low_band.has_overlap && self_cmp.high_band.has_overlap {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -122,7 +140,11 @@ fn v76_report() {
     r.check(Check::absolute(
         "Anchor reduces dual-band RMS S₁₁ error (detuned start → anchored)",
         1.0,
-        if anchor.after.overall_rms_s11_err_db < anchor.before.overall_rms_s11_err_db { 1.0 } else { 0.0 },
+        if anchor.after.overall_rms_s11_err_db < anchor.before.overall_rms_s11_err_db {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
@@ -143,9 +165,18 @@ fn v76_report() {
     r.check(Check::absolute(
         "Anchor extracts measured resonances from the trace (min |Γ| per band)",
         1.0,
-        if (anchor.meas_resonant_low_ghz - reference_report.low_band_summary.resonant_freq_ghz).abs() < 1e-6
-            && (anchor.meas_resonant_high_ghz - reference_report.high_band_summary.resonant_freq_ghz).abs() < 1e-6
-        { 1.0 } else { 0.0 },
+        if (anchor.meas_resonant_low_ghz - reference_report.low_band_summary.resonant_freq_ghz)
+            .abs()
+            < 1e-6
+            && (anchor.meas_resonant_high_ghz
+                - reference_report.high_band_summary.resonant_freq_ghz)
+                .abs()
+                < 1e-6
+        {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));

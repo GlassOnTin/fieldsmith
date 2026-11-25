@@ -19,9 +19,15 @@ fn rpc_call(srv: &mut Server, id: u64, method: &str, params: Value) -> Value {
 
 fn mcp_tool_call(srv: &mut Server, id: u64, name: &str, args: Value) -> (bool, Value) {
     let reply = rpc_call(srv, id, "tools/call", json!({"name":name,"arguments":args}));
-    assert!(reply.get("error").is_none(), "JSON-RPC error calling {name}: {reply}");
+    assert!(
+        reply.get("error").is_none(),
+        "JSON-RPC error calling {name}: {reply}"
+    );
     let result = &reply["result"];
-    let is_error = result.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let text = result["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("missing text content for {name}: {reply}"));
@@ -57,14 +63,30 @@ fn v68_report() {
     assert!(!open_err, "open T17 failed: {open}");
     let (solve_err, solve) = mcp_tool_call(&mut srv, 2, "solve_coupled_system", json!({}));
     assert!(!solve_err, "solve_coupled_system T17 failed: {solve}");
-    assert_eq!(solve["synced_to_cad_doc"], json!(true), "expected sync_cad projection: {solve}");
+    assert_eq!(
+        solve["synced_to_cad_doc"],
+        json!(true),
+        "expected sync_cad projection: {solve}"
+    );
 
-    let state: Vec<f64> = solve["analysis"]["state"].as_array().expect("state")
-        .iter().map(|v| v.as_f64().expect("state f64")).collect();
-    let design_p: Vec<f64> = solve["analysis"]["design_p"].as_array().expect("design_p")
-        .iter().map(|v| v.as_f64().expect("design f64")).collect();
-    let theta: Vec<f64> = solve["analysis"]["epistemic_theta"].as_array().expect("theta")
-        .iter().map(|v| v.as_f64().expect("theta f64")).collect();
+    let state: Vec<f64> = solve["analysis"]["state"]
+        .as_array()
+        .expect("state")
+        .iter()
+        .map(|v| v.as_f64().expect("state f64"))
+        .collect();
+    let design_p: Vec<f64> = solve["analysis"]["design_p"]
+        .as_array()
+        .expect("design_p")
+        .iter()
+        .map(|v| v.as_f64().expect("design f64"))
+        .collect();
+    let theta: Vec<f64> = solve["analysis"]["epistemic_theta"]
+        .as_array()
+        .expect("theta")
+        .iter()
+        .map(|v| v.as_f64().expect("theta f64"))
+        .collect();
     let n = state.len() / 4;
     let dx = 0.60 / ((n - 1) as f64);
     let tbc_um = design_p.get(2).copied().unwrap_or(80.0);
@@ -85,7 +107,11 @@ fn v68_report() {
         r.check(Check::absolute(
             &format!("{label} is a continuous lerp(z, …) field"),
             1.0,
-            if expr.starts_with("lerp(z,") { 1.0 } else { 0.0 },
+            if expr.starts_with("lerp(z,") {
+                1.0
+            } else {
+                0.0
+            },
             "-",
             0.0,
         ));
@@ -123,7 +149,10 @@ fn v68_report() {
     ));
 
     // Bartz throat peak preserved above the chamber mean; throat flux is non-constant.
-    let chamber_mean = (0..=51).map(|k| f_ch.eval([0.0, 0.0, 45.0 + (k as f64)])).sum::<f64>() / 52.0;
+    let chamber_mean = (0..=51)
+        .map(|k| f_ch.eval([0.0, 0.0, 45.0 + (k as f64)]))
+        .sum::<f64>()
+        / 52.0;
     let mut th_min = f64::INFINITY;
     let mut th_max = f64::NEG_INFINITY;
     for k in 0..=64 {
@@ -173,14 +202,20 @@ fn v68_report() {
     r.check(Check::absolute(
         "Hot-gas q_fn in W/mm² range [0.5, 25] (×1e-6 ×0.22 conversion correct)",
         1.0,
-        if (0.5..=25.0).contains(&throat_peak) && (0.5..=25.0).contains(&chamber_mean) { 1.0 } else { 0.0 },
+        if (0.5..=25.0).contains(&throat_peak) && (0.5..=25.0).contains(&chamber_mean) {
+            1.0
+        } else {
+            0.0
+        },
         "-",
         0.0,
     ));
 
     let (fea_err, fea) = mcp_tool_call(&mut srv, 4, "solve", json!({"kind":"solve","h":3.0}));
     assert!(!fea_err, "3D FEA solve after T17 projection failed: {fea}");
-    let vm = fea["single"]["cases"][0]["max_von_mises"].as_f64().expect("max_von_mises");
+    let vm = fea["single"]["cases"][0]["max_von_mises"]
+        .as_f64()
+        .expect("max_von_mises");
     r.check(Check::absolute(
         "3D thermo-elastic stress finite and positive under projected Bartz/Robin field",
         1.0,

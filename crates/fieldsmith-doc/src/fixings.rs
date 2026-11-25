@@ -1096,7 +1096,11 @@ fn node_world_sample_points(node: &Node) -> Vec<[f64; 3]> {
                     z_min -= 2.5;
                     z_max += 2.5;
                 }
-                aabb_corners([-r_max, -r_max, z_min], [r_max, r_max, z_max], &node.transform)
+                aabb_corners(
+                    [-r_max, -r_max, z_min],
+                    [r_max, r_max, z_max],
+                    &node.transform,
+                )
             }
         }
         NodeKind::Mesh { bbox, .. } => aabb_corners(
@@ -1132,9 +1136,7 @@ fn resolve_host_surface_frame(
         .and_then(|id| doc.find(id))
         .or_else(|| doc.root.iter().find(|n| n.op == Op::Add));
     let effective = match host {
-        Some(h)
-            if matches!(h.kind, NodeKind::Group { .. }) && h.transform.is_identity() =>
-        {
+        Some(h) if matches!(h.kind, NodeKind::Group { .. }) && h.transform.is_identity() => {
             if let NodeKind::Group { children, .. } = &h.kind {
                 children
                     .iter()
@@ -4414,12 +4416,36 @@ mod tests {
     #[test]
     fn rotated_extrude_surface_frame_and_hex_cap_washerless_and_load_case() {
         let profile = vec![
-            ProfileVertex { x: 0.0, y: 0.0, bulge: 0.0 },
-            ProfileVertex { x: 80.0, y: 0.0, bulge: 0.0 },
-            ProfileVertex { x: 80.0, y: 8.0, bulge: 0.0 },
-            ProfileVertex { x: 8.0, y: 8.0, bulge: 0.0 },
-            ProfileVertex { x: 8.0, y: 60.0, bulge: 0.0 },
-            ProfileVertex { x: 0.0, y: 60.0, bulge: 0.0 },
+            ProfileVertex {
+                x: 0.0,
+                y: 0.0,
+                bulge: 0.0,
+            },
+            ProfileVertex {
+                x: 80.0,
+                y: 0.0,
+                bulge: 0.0,
+            },
+            ProfileVertex {
+                x: 80.0,
+                y: 8.0,
+                bulge: 0.0,
+            },
+            ProfileVertex {
+                x: 8.0,
+                y: 8.0,
+                bulge: 0.0,
+            },
+            ProfileVertex {
+                x: 8.0,
+                y: 60.0,
+                bulge: 0.0,
+            },
+            ProfileVertex {
+                x: 0.0,
+                y: 60.0,
+                bulge: 0.0,
+            },
         ];
         let mut doc = Document {
             material: "al7075".into(),
@@ -4502,7 +4528,10 @@ mod tests {
 
         let cbore = doc.find("m6_bolt_counterbore").expect("counterbore");
         if let NodeKind::Cylinder { height, .. } = &cbore.kind {
-            assert!((*height - 0.4).abs() < 1e-6, "cbore should remain 0.4 mm spotface, got {height}");
+            assert!(
+                (*height - 0.4).abs() < 1e-6,
+                "cbore should remain 0.4 mm spotface, got {height}"
+            );
         } else {
             panic!("expected cylinder cbore");
         }

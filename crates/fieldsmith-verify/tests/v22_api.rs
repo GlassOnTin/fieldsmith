@@ -835,9 +835,7 @@ fn v22_mcp_same_result_column() {
     assert_eq!(facts["tris"].as_f64().unwrap(), ex.tris as f64);
     assert!((facts["mesh_volume"].as_f64().unwrap() - ex.mesh_volume).abs() < 1e-12);
     assert!((facts["field_volume"].as_f64().unwrap() - ex.reference.volume).abs() < 1e-12);
-    assert!(
-        (facts["field_volume_error"].as_f64().unwrap() - ex.reference.error).abs() < 1e-12
-    );
+    assert!((facts["field_volume_error"].as_f64().unwrap() - ex.reference.error).abs() < 1e-12);
     assert!((facts["delta_percent"].as_f64().unwrap() - ex.delta_percent).abs() < 1e-14);
     for (k, v) in [
         ("open_edges", ex.defects.open_edges),
