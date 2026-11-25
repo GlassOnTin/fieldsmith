@@ -2446,31 +2446,62 @@ impl Server {
     /// machine model + deflection pre-compensation engine (`fieldsmith_solve::machine`). The exokey
     /// clamp toolpath is bundled as the `exokey-clamp` preset. Model-accuracy-limited simulation.
     fn solve_machine_twin(&mut self, args: Value) -> Result<Value, String> {
-        use fieldsmith_solve::machine::{compensate, duet_home_made, Cutting, MachinePlant, ThermalState, ToolModel};
+        use fieldsmith_solve::machine::{
+            compensate, duet_6061_finish_cutting, duet_6061_surfacing_cutting,
+            duet_6061_surfacing_tool, duet_home_made, duet_home_made_calibrated, Cutting,
+            MachinePlant, ThermalState, ToolModel,
+        };
+        let preset_name = args.get("preset").and_then(Value::as_str).unwrap_or("duet_home_made");
+        let preset_tp = args.get("preset_toolpath").and_then(Value::as_str);
+        let is_6061_rough = matches!(preset_name, "duet_6061_surfacing" | "duet-6061-surfacing")
+            || matches!(preset_tp, Some("duet-6061-surfacing" | "duet_6061_surfacing"));
+        let is_6061_finish = matches!(preset_name, "duet_6061_finish" | "duet-6061-finish")
+            || matches!(preset_tp, Some("duet-6061-finish" | "duet_6061_finish"));
+
         let plant: MachinePlant = match args.get("plant") {
             Some(p) if !p.is_null() => serde_json::from_value(p.clone()).map_err(|e| format!("invalid plant: {e}"))?,
-            _ => match args.get("preset").and_then(Value::as_str).unwrap_or("duet_home_made") {
-                "duet_home_made" | "duet" => duet_home_made(),
-                other => return Err(format!("unknown machine preset '{other}' (expected duet_home_made, or supply plant)")),
+            _ => match preset_name {
+                "duet_home_made" | "duet" if !(is_6061_rough || is_6061_finish) => duet_home_made(),
+                "duet_home_made" | "duet" | "duet_home_made_300x320" | "duet_calibrated"
+                | "duet_6061_surfacing" | "duet-6061-surfacing" | "duet_6061_finish" | "duet-6061-finish" => {
+                    duet_home_made_calibrated()
+                }
+                other => return Err(format!("unknown machine preset '{other}' (expected duet_home_made or duet_6061_surfacing, or supply plant)")),
             },
         };
         let tool: ToolModel = match args.get("tool") {
             Some(t) if !t.is_null() => serde_json::from_value(t.clone()).map_err(|e| format!("invalid tool: {e}"))?,
+            _ if is_6061_rough || is_6061_finish => duet_6061_surfacing_tool(),
             _ => ToolModel::default(),
         };
         let cutting: Cutting = match args.get("cutting") {
             Some(c) if !c.is_null() => serde_json::from_value(c.clone()).map_err(|e| format!("invalid cutting: {e}"))?,
+            _ if is_6061_finish => duet_6061_finish_cutting(),
+            _ if is_6061_rough => duet_6061_surfacing_cutting(),
             _ => Cutting::default(),
         };
         let thermal: Option<ThermalState> = match args.get("thermal") {
             Some(t) if !t.is_null() => Some(serde_json::from_value(t.clone()).map_err(|e| format!("invalid thermal: {e}"))?),
             _ => None,
         };
+        let default_tp = if is_6061_finish {
+            "duet-6061-finish"
+        } else if is_6061_rough {
+            "duet-6061-surfacing"
+        } else {
+            "exokey-clamp"
+        };
         let gcode = match args.get("gcode").and_then(Value::as_str) {
             Some(g) => g.to_string(),
-            None => match args.get("preset_toolpath").and_then(Value::as_str).unwrap_or("exokey-clamp") {
+            None => match preset_tp.unwrap_or(default_tp) {
                 "exokey-clamp" => include_str!("../../fieldsmith-verify/examples/fixtures/exokey_clamp_op1.gcode").to_string(),
-                other => return Err(format!("unknown preset_toolpath '{other}' (expected exokey-clamp, or supply gcode)")),
+                "duet-6061-surfacing" | "duet_6061_surfacing" => {
+                    include_str!("../../fieldsmith-verify/examples/fixtures/duet_6061_surfacing_op1b.gcode").to_string()
+                }
+                "duet-6061-finish" | "duet_6061_finish" => {
+                    include_str!("../../fieldsmith-verify/examples/fixtures/duet_6061_finish_op1c.gcode").to_string()
+                }
+                other => return Err(format!("unknown preset_toolpath '{other}' (expected exokey-clamp, duet-6061-surfacing, or duet-6061-finish, or supply gcode)")),
             },
         };
         let model_error_frac = args.get("model_error_frac").and_then(Value::as_f64).unwrap_or(0.15);
@@ -2478,6 +2509,7 @@ impl Server {
         let result = compensate(&plant, &tool, &cutting, &gcode, model_error_frac, map_n, map_n, thermal.as_ref());
         Ok(json!({
             "stats": result.stats,
+            "engagement": result.engagement,
             "modes": result.modes,
             "loops": result.loops,
             "compliance_map": result.compliance_map,

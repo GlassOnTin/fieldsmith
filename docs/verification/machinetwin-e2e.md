@@ -28,6 +28,11 @@
 | mobile 390px workbench renders + compliance map paints | pass | canvas non-blank |
 | mobile no page errors | pass |  |
 | no spurious error surface on healthy solve (role=alert wired) | pass | machine-twin-error absent |
+| deep link ?machine-twin=duet-6061-surfacing loads 300x320 / ⌀8x3F preset | pass | preset=duet-6061-surfacing env=300x320 D=8 flutes=3 |
+| engagement & chatter canvas painted with Row 1 red hazard segment | pass | redHazardPx=3 |
+| Row 1 buried slot+ramp flagged as CHATTER HAZARD while open rows stay 0 hazard | pass | ⚠ CHATTER HAZARD (1 move, peak 1.18×) |
+| zig-zag +X conventional rows flag ZIG-ZAG NOD BANDING | pass | ⚠ ZIG-ZAG NOD BANDING (53% climb / 47% conv) |
+| duet-6061-finish preset clears chatter + switches to UNIDIRECTIONAL CLIMB (100% / 0%) | pass | ✓ STABLE (peak 0.26× < 1.0×) | ✓ UNIDIRECTIONAL CLIMB (100% climb / 0% conv) |
 | no console/page errors | pass |  |
 
 ---

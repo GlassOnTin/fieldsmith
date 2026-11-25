@@ -600,6 +600,8 @@ export interface AnalysisMeta {
   modes?: ModalInfo;
   /** When `doc.system_block` is present: solved 0D/1D station profiles, extracted 3D `section` summaries, and converged objectives. */
   system?: DeclarativeSystemVisual;
+  /** When `doc.machine_block` is present: solved CNC Machine Twin compliance, compensation, and engagement diagnostics. */
+  machine?: MachineTwinResult;
 }
 
 /** The wasm `AnalysisOut` handle. Typed arrays are views into wasm memory — copy before
@@ -1410,16 +1412,39 @@ export interface MachinePlant {
 export interface MachineTool { diameter_mm: number; stickout_mm: number; e_mpa: number; flutes?: number }
 export interface MachineCutting {
   kc_mpa: number; ap_mm: number; fz_mm: number; plunge_ap_mm: number; plunge_fz_mm: number;
+  rpm?: number;
 }
 export interface ComplianceMap {
   nx: number; ny: number; envelope_mm: [number, number]; values: number[]; min: number; max: number;
 }
 export interface MachineMode { name: string; freq_hz: number; basis: string }
+export type MachineCutMode = 'rapid' | 'air' | 'plunge' | 'slot_ramp' | 'slot' | 'climb' | 'conventional';
+export interface MachineEngagementSummary {
+  spindle_rpm: number;
+  tooth_passing_hz: number;
+  slot_ramp_moves: number;
+  slot_moves: number;
+  chatter_hazard_moves: number;
+  open_step_chatter_moves: number;
+  max_chatter_risk: number;
+  max_open_step_chatter_risk: number;
+  mean_open_woc_pct: number;
+  climb_cutting_mm: number;
+  conventional_cutting_mm: number;
+  slot_cutting_mm: number;
+  climb_frac_pct: number;
+  conventional_frac_pct: number;
+  bidirectional_nod_risk: boolean;
+  mitigation_summary: string;
+}
 export interface CompPoint {
   x: number; y: number; z: number;
   deflection_um: number; residual_um: number;
   deflection_vec_um: [number, number, number]; residual_vec_um: [number, number, number];
   cutting: boolean;
+  woc_frac?: number;
+  chatter_risk?: number;
+  cut_mode?: MachineCutMode;
 }
 export interface CompStats {
   uncomp_rms_um: number; uncomp_max_um: number; comp_rms_um: number; comp_max_um: number;
@@ -1440,10 +1465,19 @@ export interface MachineTwinResult {
   loops: { precomp: string; thermal: string; capacitance: string };
   residual_floor_um: number;
   thermal_peak_um: number;
+  engagement: MachineEngagementSummary;
 }
 
 export function machineTwinDefaultPlantWasm(): MachinePlant {
   return JSON.parse(w.machineTwinDefaultPlant());
+}
+
+export function machineTwinPresetConfigWasm(presetId: string): {
+  plant: MachinePlant;
+  tool: MachineTool;
+  cutting: MachineCutting;
+} {
+  return JSON.parse(w.machineTwinPresetConfig(presetId));
 }
 
 export function solveMachineTwinWasm(

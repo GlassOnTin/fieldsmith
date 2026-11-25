@@ -4,11 +4,11 @@ Every sheet below is available both as a standalone Markdown document in this re
 
 ## Quick Links & Categories
 
-- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A27`)](#1-analytic-verification-tests-a1a27--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V81`).
+- **[📐 Analytic Verification Suite (`docs/analytic-tests/` — `A1`–`A27`)](#1-analytic-verification-tests-a1a27--basilisk--gerris-style)**: Full index in **[`docs/analytic-tests/README.md`](analytic-tests/README.md)**. Closed-form continuum mechanics, heat transfer, modal dynamics, composite assemblies, TPMS homogenisation, additive overhang/peel, fastener mechanics, and 50 Ω RF problems compared quantitatively against Fieldsmith P2 FEA (`V1`–`V82`).
 - **[📘 Guided Tutorials (`docs/tutorials/` — `T1`–`T7`, `T14`–`T15`, `T19`–`T28`)](#2-guided-tutorials-t1t7-t14t15-t19t28)**: Progressive hands-on lessons covering linear elasticity, parametric sweeps, thermo-elasticity, modal vibration, additive manufacturing overhang/peel, stress-graded TPMS gyroids, fasteners/Weibull preload, 2D constraint sketches, and MCP/REST co-design.
 - **[🚀 Multiphysics Case Studies (`docs/case-studies/` — `T8`–`T13`, `T16`–`T18`, `T29`)](#3-multiphysics-case-studies-t8t13-t16t18-t29)**: End-to-end engineering and open-source hardware analyses, including the open-source GOX/Ethanol regeneratively cooled liquid rocket thrust chamber (`T17`, `V60`), DeadCat FPV drone dual-band antenna (`T16`, `V59`), ExoKey §4.2 double-ball clamp G10 vs Aluminium brinelling trade (`T29`, `V77`/`V78`), multi-zone TPMS heat exchanger (`T11`, `V54`), and level-set topology evolution (`T12`, `V50/V55`).
 - **[➕ Contributing Examples & Analytic Benchmarks (`docs/CONTRIBUTING_EXAMPLES.md`)](CONTRIBUTING_EXAMPLES.md)**: How to package and submit a new `.fsm` example, tutorial, or analytic verification benchmark from the Fieldsmith UI or CLI.
-- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V81.md`)](#4-automated-verification-suite-reports-v1v81)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
+- **[✓ Automated Verification Reports (`docs/verification/V1.md`–`V82.md`)](#4-automated-verification-suite-reports-v1v82)**: Self-contained test reports emitted by `cargo test -p fieldsmith-verify`.
 
 ---
 
@@ -91,7 +91,7 @@ See **[`docs/analytic-tests/README.md`](analytic-tests/README.md)** for the disc
 
 ---
 
-## 4. Automated Verification Suite Reports (`V1`–`V81`)
+## 4. Automated Verification Suite Reports (`V1`–`V82`)
 
 All verification reports live under [`docs/verification/`](verification/) and are generated directly from the Rust verification suite:
 

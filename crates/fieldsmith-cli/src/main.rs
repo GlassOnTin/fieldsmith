@@ -596,6 +596,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 print_material_table(&a.cases);
                 print_hertz_table(&a.cases);
                 print_system_summary(&a.system, true);
+                print_machine_summary(&a.machine);
                 if let Some(hdr) = raw_header.as_ref() {
                     print_literate_verification(&doc, hdr, &a, None, verify)?;
                 } else if !doc.asserts.is_empty() {
@@ -682,6 +683,24 @@ fn run(args: &[String]) -> Result<(), String> {
                 "  deflection: uncompensated RMS {:.1} µm (max {:.1}) → compensated RMS {:.1} µm (max {:.1}), {:.0}% reduction over {} cutting points",
                 r.stats.uncomp_rms_um, r.stats.uncomp_max_um, r.stats.comp_rms_um, r.stats.comp_max_um,
                 r.stats.improvement_pct, r.stats.n_cutting
+            );
+            println!(
+                "  engagement: {:.0} RPM ({:.0} Hz tooth-passing), mean open WOC {:.1}%, slot-ramp moves {}, chatter-hazard moves {} (peak {:.2}×, open-stepover peak {:.2}×)",
+                r.engagement.spindle_rpm,
+                r.engagement.tooth_passing_hz,
+                r.engagement.mean_open_woc_pct,
+                r.engagement.slot_ramp_moves,
+                r.engagement.chatter_hazard_moves,
+                r.engagement.max_chatter_risk,
+                r.engagement.max_open_step_chatter_risk
+            );
+            println!(
+                "  surface finish: climb {:.0}% ({:.0} mm) vs conventional {:.0}% ({:.0} mm), zig-zag nod risk: {}",
+                r.engagement.climb_frac_pct,
+                r.engagement.climb_cutting_mm,
+                r.engagement.conventional_frac_pct,
+                r.engagement.conventional_cutting_mm,
+                if r.engagement.bidirectional_nod_risk { "YES" } else { "no" }
             );
             println!(
                 "  loops: precomp [{}] thermal [{}] capacitance [{}]; residual floor ~{:.1} µm + backlash",
@@ -1220,6 +1239,47 @@ fn print_system_summary(
             }
         );
     }
+}
+
+fn print_machine_summary(machine: &Option<fieldsmith_core::machine_bridge::CompensationResult>) {
+    let Some(r) = machine.as_ref() else {
+        return;
+    };
+    println!(
+        "\n## machine twin ({}×{} compliance grid, {:.0}×{:.0} mm envelope)\n",
+        r.compliance_map.nx,
+        r.compliance_map.ny,
+        r.compliance_map.envelope_mm[0],
+        r.compliance_map.envelope_mm[1]
+    );
+    println!(
+        "- tool-point Z compliance: {:.3}–{:.3} µm/N; deflection RMS {:.1} µm → {:.1} µm ({:.0}% reduction over {} cutting moves)",
+        r.compliance_map.min,
+        r.compliance_map.max,
+        r.stats.uncomp_rms_um,
+        r.stats.comp_rms_um,
+        r.stats.improvement_pct,
+        r.stats.n_cutting
+    );
+    println!(
+        "- engagement & chatter: {:.0} RPM ({:.0} Hz tooth-passing), mean open stepover {:.1}% WOC, slot+ramp moves {}, chatter-hazard moves {} (peak {:.2}×, open-stepover peak {:.2}×)",
+        r.engagement.spindle_rpm,
+        r.engagement.tooth_passing_hz,
+        r.engagement.mean_open_woc_pct,
+        r.engagement.slot_ramp_moves,
+        r.engagement.chatter_hazard_moves,
+        r.engagement.max_chatter_risk,
+        r.engagement.max_open_step_chatter_risk
+    );
+    println!(
+        "- climb vs conventional finish: {:.0}% climb ({:.0} mm) / {:.0}% conventional ({:.0} mm), zig-zag spindle-nod risk: {}",
+        r.engagement.climb_frac_pct,
+        r.engagement.climb_cutting_mm,
+        r.engagement.conventional_frac_pct,
+        r.engagement.conventional_cutting_mm,
+        if r.engagement.bidirectional_nod_risk { "YES" } else { "no" }
+    );
+    println!("- diagnostic: {}", r.engagement.mitigation_summary);
 }
 
 fn print_literate_verification(

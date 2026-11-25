@@ -1346,6 +1346,27 @@ fn machine_twin_compensation_over_mcp() {
         "params": {"name": "solve_machine_twin", "arguments": {"preset": "no_such_machine"}}}));
     let err = c.next_reply();
     assert_eq!(err["result"]["isError"].as_bool(), Some(true), "{err}");
+
+    // 2026-11-25 bench anchor: duet-6061-surfacing flags Row 1 100%-WOC slot-ramp chatter + zig-zag
+    // conventional nod banding, whereas duet-6061-finish (0.05 mm unidirectional -X climb) is clean.
+    let surf = c.tool_ok(
+        84,
+        "solve_machine_twin",
+        json!({ "preset": "duet_6061_surfacing", "preset_toolpath": "duet-6061-surfacing", "map_n": 11 }),
+    );
+    assert_eq!(surf["engagement"]["slot_ramp_moves"].as_u64(), Some(1), "{surf}");
+    assert_eq!(surf["engagement"]["open_step_chatter_moves"].as_u64(), Some(0), "{surf}");
+    assert!(surf["engagement"]["max_chatter_risk"].as_f64().unwrap() >= 1.0, "{surf}");
+    assert_eq!(surf["engagement"]["bidirectional_nod_risk"].as_bool(), Some(true), "{surf}");
+
+    let fin = c.tool_ok(
+        85,
+        "solve_machine_twin",
+        json!({ "preset": "duet_6061_finish", "preset_toolpath": "duet-6061-finish", "map_n": 11 }),
+    );
+    assert_eq!(fin["engagement"]["chatter_hazard_moves"].as_u64(), Some(0), "{fin}");
+    assert_eq!(fin["engagement"]["conventional_cutting_mm"].as_f64(), Some(0.0), "{fin}");
+    assert_eq!(fin["engagement"]["bidirectional_nod_risk"].as_bool(), Some(false), "{fin}");
 }
 
 #[test]

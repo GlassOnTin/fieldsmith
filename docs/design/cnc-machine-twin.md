@@ -331,17 +331,26 @@ modal-launchers pattern, zero initial-bundle cost). Views:
 weakest), the deflection field, the ~94% uncompensated→compensated residual reduction, modes, and
 loop status — his physical intuition validates the model visually.
 
-**Verification (the complete feature set, Phases A–D):** V81 (`docs/verification/V81.md`, 13 checks)
-exercises the engine (center-weakest Z + position-dependent X/Y compliance, modes, α·L·ΔT thermal
-drift, vector compensation error reduction, perfect-model thermal closure) plus the `.fsm machine`
-parse/round-trip and the core bridge. The browser student pass is `web/tests/machinetwin.mjs`
-(25/25: deep link auto-open, five painted canvases, modes/loops, Escape/HUD round-trip, full-editor
-control pixel-deltas, thermal activation, 0%-error perfect compensation, toolpath import, mobile
-390 px, no spurious error surface). The MCP co-pilot leg is pinned by
+**Verification (the complete feature set, Phases A–D + V82 empirical chatter anchor):** V81
+(`docs/verification/V81.md`, 13 checks) exercises the engine (center-weakest Z + position-dependent
+X/Y compliance, modes, α·L·ΔT thermal drift, vector compensation error reduction, perfect-model
+thermal closure) plus the `.fsm machine` parse/round-trip and the core bridge. V82
+(`docs/verification/V82.md`, 12 checks) anchors the 2D swept-disk radial engagement, buried
+full-slot + axial-ramp chatter hazard, and climb-vs-conventional spindle-nod diagnostics to the
+2026-11-25 6061-T6 fixture-pocket surfacing cut (`?machine-twin=duet-6061-surfacing`,
+`fieldsmith://machine-twin/duet-6061-surfacing`, literate sheet
+[`examples/machine-twin/duet-6061-surfacing.fsm`](../../examples/machine-twin/duet-6061-surfacing.fsm)
+and mirror [`docs/machine-twin/duet-6061-surfacing.md`](../machine-twin/duet-6061-surfacing.md)).
+The browser student pass is `web/tests/machinetwin.mjs` (deep link auto-open on both
+`exokey-clamp` and `duet-6061-surfacing`, six painted canvases incl. engagement/chatter map,
+slot-ramp chatter + zig-zag banding -> unidirectional climb finish toggle, modes/loops, Escape/HUD
+round-trip, full-editor control pixel-deltas, thermal activation, 0%-error perfect compensation,
+toolpath import, mobile 390 px, no spurious error surface). The MCP co-pilot leg is pinned by
 `machine_twin_compensation_over_mcp` in `crates/fieldsmith-mcp/tests/protocol.rs` (preset + inline
-toolpath, thermal closure, unknown-preset error). A literate feature sheet ships at
-`examples/machine-twin/exokey-clamp.fsm` (`@verification_refs: V81`, honest `pending` status — V81
-verifies the feature engine, not a per-sheet `@assert` bless).
+toolpath, thermal closure, 6061 surfacing vs finish engagement diagnostics, unknown-preset error).
+A literate feature sheet also ships at `examples/machine-twin/exokey-clamp.fsm`
+(`@verification_refs: V81`, honest `pending` status — V81 verifies the feature engine, not a
+per-sheet `@assert` bless).
 
 **Deferred (hardware / live-process, named not built):** real thermistor/capacitance sensor
 integration (Tier 4 — Ian's hardware; the thermal loop is simulated with editable thermistor inputs

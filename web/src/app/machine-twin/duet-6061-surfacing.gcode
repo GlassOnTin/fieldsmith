@@ -1,0 +1,158 @@
+; ==========================================================================
+; Al fixture pocket (300x320 mm) — SURFACE to Z = -0.600 mm (0.30 mm skim)
+; Machine : Duet 2 WiFi (RRF 3.6, G54, X0..300 Y0..320 Z0..100).
+; Datum   : G54 X0 Y0 = Machine X0 Y0; Z0 = plate top via probez.g (18.95 mm puck).
+; Tool    : dia 8.0 mm x 60 mm 3-flute DLC flat endmill (choke up to ~22-25 mm stickout), RPM 11000, feed 1500 mm/min
+; Pocket  : tool centres X4.000..296.000, Y4.000..316.000 -> exact 300.0 x 320.0 mm pocket (R4.0 corners).
+; Entry   : shallow 20 mm linear X ramp from Z+0.200 to Z-0.600 at F500 (no vertical plunge).
+; Strategy: continuous zig-zag X raster (5.50 mm Y stepover) + CCW climb perimeter finish pass.
+; Prep    : probe G54 Z0 near high corner (X30 Y30) with 18.95 mm puck, REMOVE CLIP, mist WD-40/IPA.
+; ==========================================================================
+G21
+G90
+G94
+G17
+G29 S2                       ; Disable heightmap so pocket cuts true to linear rails
+M561                         ; Clear any bed transform
+G54
+G0 Z10.000 F1500             ; Safe Z clearance
+M3 S11000                    ; CW spindle
+G4 S4                        ; VFD ramp dwell
+
+; --- Shallow linear X-ramp entry ---
+G0 X4.000 Y4.000 F2400
+G0 Z0.200
+G1 X24.000 Y4.000 Z-0.600 F500
+G1 X4.000 Y4.000 F900  ; clean ramp start
+
+; --- Continuous zig-zag raster (58 rows) ---
+G1 X296.000 F1500
+G1 Y9.500 F900
+G1 X4.000 F1500
+G1 Y15.000 F900
+G1 X296.000 F1500
+G1 Y20.500 F900
+G1 X4.000 F1500
+G1 Y26.000 F900
+G1 X296.000 F1500
+G1 Y31.500 F900
+G1 X4.000 F1500
+G1 Y37.000 F900
+G1 X296.000 F1500
+G1 Y42.500 F900
+G1 X4.000 F1500
+G1 Y48.000 F900
+G1 X296.000 F1500
+G1 Y53.500 F900
+G1 X4.000 F1500
+G1 Y59.000 F900
+G1 X296.000 F1500
+G1 Y64.500 F900
+G1 X4.000 F1500
+G1 Y70.000 F900
+G1 X296.000 F1500
+G1 Y75.500 F900
+G1 X4.000 F1500
+G1 Y81.000 F900
+G1 X296.000 F1500
+G1 Y86.500 F900
+G1 X4.000 F1500
+G1 Y92.000 F900
+G1 X296.000 F1500
+G1 Y97.500 F900
+G1 X4.000 F1500
+G1 Y103.000 F900
+G1 X296.000 F1500
+G1 Y108.500 F900
+G1 X4.000 F1500
+G1 Y114.000 F900
+G1 X296.000 F1500
+G1 Y119.500 F900
+G1 X4.000 F1500
+G1 Y125.000 F900
+G1 X296.000 F1500
+G1 Y130.500 F900
+G1 X4.000 F1500
+G1 Y136.000 F900
+G1 X296.000 F1500
+G1 Y141.500 F900
+G1 X4.000 F1500
+G1 Y147.000 F900
+G1 X296.000 F1500
+G1 Y152.500 F900
+G1 X4.000 F1500
+G1 Y158.000 F900
+G1 X296.000 F1500
+G1 Y163.500 F900
+G1 X4.000 F1500
+G1 Y169.000 F900
+G1 X296.000 F1500
+G1 Y174.500 F900
+G1 X4.000 F1500
+G1 Y180.000 F900
+G1 X296.000 F1500
+G1 Y185.500 F900
+G1 X4.000 F1500
+G1 Y191.000 F900
+G1 X296.000 F1500
+G1 Y196.500 F900
+G1 X4.000 F1500
+G1 Y202.000 F900
+G1 X296.000 F1500
+G1 Y207.500 F900
+G1 X4.000 F1500
+G1 Y213.000 F900
+G1 X296.000 F1500
+G1 Y218.500 F900
+G1 X4.000 F1500
+G1 Y224.000 F900
+G1 X296.000 F1500
+G1 Y229.500 F900
+G1 X4.000 F1500
+G1 Y235.000 F900
+G1 X296.000 F1500
+G1 Y240.500 F900
+G1 X4.000 F1500
+G1 Y246.000 F900
+G1 X296.000 F1500
+G1 Y251.500 F900
+G1 X4.000 F1500
+G1 Y257.000 F900
+G1 X296.000 F1500
+G1 Y262.500 F900
+G1 X4.000 F1500
+G1 Y268.000 F900
+G1 X296.000 F1500
+G1 Y273.500 F900
+G1 X4.000 F1500
+G1 Y279.000 F900
+G1 X296.000 F1500
+G1 Y284.500 F900
+G1 X4.000 F1500
+G1 Y290.000 F900
+G1 X296.000 F1500
+G1 Y295.500 F900
+G1 X4.000 F1500
+G1 Y301.000 F900
+G1 X296.000 F1500
+G1 Y306.500 F900
+G1 X4.000 F1500
+G1 Y312.000 F900
+G1 X296.000 F1500
+G1 Y316.000 F900
+G1 X4.000 F1500
+
+; --- CCW climb-milling perimeter cleanup pass ---
+G1 X4.000 Y4.000 F1500
+G1 X296.000 Y4.000 F1500
+G1 X296.000 Y316.000 F1500
+G1 X4.000 Y316.000 F1500
+G1 X5.000 Y315.000 Z-0.100 F900  ; gentle lift-off
+
+; ==========================================================================
+; End — retract, stop spindle & park at rear-left
+; ==========================================================================
+G0 Z15.000 F1500
+M5                           ; Stop spindle
+G0 X10.000 Y310.000 F2400
+; Program complete

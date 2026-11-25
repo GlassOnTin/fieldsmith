@@ -2416,6 +2416,36 @@ pub fn machine_twin_default_plant() -> Result<String, JsValue> {
     to_json(&fieldsmith_solve::machine::duet_home_made())
 }
 
+/// Preset-specific `{ plant, tool, cutting }` bundle as JSON for the Machine Twin workbench so
+/// `?machine-twin=exokey-clamp` preserves the V80/V81 defaults while `?machine-twin=duet-6061-surfacing`
+/// and `?machine-twin=duet-6061-finish` load the verified 2026-11-25 300×320×100 mm / HTCNC 4.0 kW /
+/// ⌀ 8×60 mm 3-flute DLC parameters from the shared Rust engine.
+#[wasm_bindgen(js_name = machineTwinPresetConfig)]
+pub fn machine_twin_preset_config(preset_id: &str) -> Result<String, JsValue> {
+    use fieldsmith_solve::machine::{
+        duet_6061_finish_cutting, duet_6061_surfacing_cutting, duet_6061_surfacing_tool,
+        duet_home_made, duet_home_made_calibrated, Cutting, ToolModel,
+    };
+    let (plant, tool, cutting) = match preset_id.trim() {
+        "duet-6061-surfacing" | "duet_6061_surfacing" => (
+            duet_home_made_calibrated(),
+            duet_6061_surfacing_tool(),
+            duet_6061_surfacing_cutting(),
+        ),
+        "duet-6061-finish" | "duet_6061_finish" => (
+            duet_home_made_calibrated(),
+            duet_6061_surfacing_tool(),
+            duet_6061_finish_cutting(),
+        ),
+        _ => (duet_home_made(), ToolModel::default(), Cutting::default()),
+    };
+    to_json(&serde_json::json!({
+        "plant": plant,
+        "tool": tool,
+        "cutting": cutting,
+    }))
+}
+
 /// Solve the Machine Twin: a machine plant + tool + cutting params + toolpath G-code → position-
 /// dependent compliance map, estimated modes, per-point deflection field, pre-compensated G-code,
 /// and residual stats. `model_error_frac` is the compensation-model calibration uncertainty (e.g.

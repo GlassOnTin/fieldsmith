@@ -109,6 +109,10 @@ pub struct MachinePlant {
     pub name: String,
     /// Work envelope X×Y×Z (mm).
     pub envelope_mm: [f64; 3],
+    /// Optional physical base/sub-plate dimensions X×Y×thickness (mm) when active `M208` travel is a
+    /// sub-window of a larger structural bed (e.g. `300×320 mm` travel over a `600×600×15 mm` plate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed_plate_mm: Option<[f64; 3]>,
     pub gantry: Gantry,
     pub rails: Rails,
     pub screws: Screws,
@@ -236,13 +240,16 @@ impl Default for ToolModel {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cutting {
     pub kc_mpa: f64,
-    pub ap_mm: f64, pub fz_mm: f64, // lateral engagement
+    pub ap_mm: f64, pub fz_mm: f64, // axial depth & feed/tooth
     pub plunge_ap_mm: f64, pub plunge_fz_mm: f64, // plunge/helix engagement
+    /// Optional spindle speed (RPM); if absent, parsed from `M3 S…` in G-code or defaulted to 11,000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpm: Option<f64>,
 }
 impl Default for Cutting {
     /// The workbench default cutting params (Al 6061, light cut).
     fn default() -> Self {
-        Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04 }
+        Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04, rpm: None }
     }
 }
 
@@ -296,6 +303,48 @@ pub fn thermal_offset_um(plant: &MachinePlant, t: &ThermalState, x: f64, y: f64,
     [dx, dy, dz]
 }
 
+/// Per-segment radial/axial milling engagement classification from the 2D swept-disk Z-buffer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutMode {
+    #[default]
+    Rapid,
+    /// Feed move above or inside already-cleared stock (`woc_frac == 0`).
+    Air,
+    /// Pure axial plunge into uncut material (`ds_xy ≈ 0`, `dz < 0`).
+    Plunge,
+    /// Buried slot (`woc_frac >= 0.85`, ~180° wrap) combined with downward axial ramp (`dz < -0.001`).
+    SlotRamp,
+    /// Level buried slot (`woc_frac >= 0.85`, `dz >= -0.001`).
+    Slot,
+    /// Open-side down-milling (`woc_frac < 0.85`, thick-to-thin chip, clean shear).
+    Climb,
+    /// Open-side up-milling (`woc_frac < 0.85`, zero-thickness rubbing entry + exit cusp/nod reversal).
+    Conventional,
+}
+
+/// Toolpath-wide radial engagement, full-slot-ramp regenerative chatter hazard, and climb vs
+/// conventional surface-finish diagnostics.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct EngagementSummary {
+    pub spindle_rpm: f64,
+    pub tooth_passing_hz: f64,
+    pub slot_ramp_moves: usize,
+    pub slot_moves: usize,
+    pub chatter_hazard_moves: usize,
+    pub open_step_chatter_moves: usize,
+    pub max_chatter_risk: f64,
+    pub max_open_step_chatter_risk: f64,
+    pub mean_open_woc_pct: f64,
+    pub climb_cutting_mm: f64,
+    pub conventional_cutting_mm: f64,
+    pub slot_cutting_mm: f64,
+    pub climb_frac_pct: f64,
+    pub conventional_frac_pct: f64,
+    pub bidirectional_nod_risk: bool,
+    pub mitigation_summary: String,
+}
+
 /// One compensated toolpath point.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CompPoint {
@@ -307,6 +356,15 @@ pub struct CompPoint {
     /// Per-axis compensated residual (X, Y, Z) µm.
     pub residual_vec_um: [f64; 3],
     pub cutting: bool,
+    /// Swept-stock radial width-of-cut fraction `a_e / D` in `[0, 1]`.
+    #[serde(default)]
+    pub woc_frac: f64,
+    /// Dimensionless zero-order regenerative + slot-ramp chatter utilization (`>= 1.0` = chatter hazard).
+    #[serde(default)]
+    pub chatter_risk: f64,
+    /// Milling engagement regime (`rapid`, `air`, `plunge`, `slot_ramp`, `slot`, `climb`, `conventional`).
+    #[serde(default)]
+    pub cut_mode: CutMode,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -336,6 +394,8 @@ pub struct CompensationResult {
     pub residual_floor_um: f64,
     /// Peak thermal-drift offset magnitude (µm) across the toolpath (0 when no thermal state).
     pub thermal_peak_um: f64,
+    /// Swept-disk radial engagement, slot-ramp chatter hazard, and climb/conventional diagnostics.
+    pub engagement: EngagementSummary,
 }
 
 /// Parse G0/G1 moves (G90 absolute, mm) into (x,y,z,feed,is_cutting,dz).
@@ -369,6 +429,348 @@ fn parse_moves(text: &str) -> Vec<(f64, f64, f64, f64, bool, f64)> {
     out
 }
 
+/// Parse spindle RPM (`S…`) and rotation sense (`M3` CW = true, `M4` CCW = false) from G-code.
+fn parse_spindle_state(text: &str) -> (Option<f64>, bool) {
+    let mut rpm: Option<f64> = None;
+    let mut cw = true;
+    for raw in text.lines() {
+        let line = raw.split(';').next().unwrap_or("").trim();
+        if line.is_empty() { continue; }
+        for tok in line.split_whitespace() {
+            let mut c = tok.chars();
+            let letter = c.next().unwrap_or(' ').to_ascii_uppercase();
+            if let Ok(v) = c.as_str().parse::<f64>() {
+                match letter {
+                    'M' if v as i32 == 3 => cw = true,
+                    'M' if v as i32 == 4 => cw = false,
+                    'S' if v > 0.0 => rpm = Some(v),
+                    _ => {}
+                }
+            }
+        }
+    }
+    (rpm, cw)
+}
+
+/// Evaluate per-move radial engagement (`woc_frac`), `CutMode` (`SlotRamp`, `Slot`, `Climb`,
+/// `Conventional`, `Plunge`, `Air`), and zero-order Altintas regenerative + buried slot-ramp
+/// chatter utilization (`chatter_risk >= 1.0` = chatter hazard) via a 2D swept-disk stock Z-buffer.
+fn analyze_engagement(
+    plant: &MachinePlant,
+    tool: &ToolModel,
+    cutting: &Cutting,
+    gcode: &str,
+    moves: &[(f64, f64, f64, f64, bool, f64)],
+) -> (Vec<(f64, f64, CutMode)>, EngagementSummary) {
+    let (gcode_rpm, spindle_cw) = parse_spindle_state(gcode);
+    let rpm = cutting.rpm.unwrap_or_else(|| gcode_rpm.unwrap_or(11_000.0)).max(100.0);
+    let tooth_passing_hz = rpm * (tool.flutes.max(1) as f64) / 60.0;
+    let mut per_move = vec![(0.0, 0.0, CutMode::Rapid); moves.len()];
+    let r = (0.5 * tool.diameter_mm).max(0.05);
+
+    // Build move segments `(x0, y0, z0) -> (x1, y1, z1, is_cut, dz)`.
+    let mut segs = Vec::with_capacity(moves.len());
+    let (mut px, mut py, mut pz) = (0.0, 0.0, 0.0);
+    let mut has_cut = false;
+    let (mut xmin, mut xmax) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_cut_z, mut max_horiz_cut_z) = (f64::INFINITY, f64::NEG_INFINITY);
+
+    for &(x, y, z, _feed, is_cut, dz) in moves {
+        segs.push((px, py, pz, x, y, z, is_cut, dz));
+        if is_cut {
+            has_cut = true;
+            xmin = xmin.min(px).min(x);
+            xmax = xmax.max(px).max(x);
+            ymin = ymin.min(py).min(y);
+            ymax = ymax.max(py).max(y);
+            min_cut_z = min_cut_z.min(z);
+            let ds_xy = (x - px).hypot(y - py);
+            if ds_xy > 1e-3 && dz.abs() < 1e-3 {
+                max_horiz_cut_z = max_horiz_cut_z.max(z);
+            }
+        }
+        px = x;
+        py = y;
+        pz = z;
+    }
+
+    if !has_cut || !xmin.is_finite() || !min_cut_z.is_finite() {
+        return (
+            per_move,
+            EngagementSummary {
+                spindle_rpm: rpm,
+                tooth_passing_hz,
+                mitigation_summary: "No cutting moves in toolpath.".into(),
+                ..Default::default()
+            },
+        );
+    }
+
+    // Single-plane skim pass (e.g. Pass 2 at Z=-0.60 with ap=0.30, or Finish at Z=-0.65 with ap=0.05)
+    // vs multi-depth Z-level pocketing:
+    let single_level = max_horiz_cut_z.is_finite()
+        && (max_horiz_cut_z - min_cut_z).abs() <= 0.25 * cutting.ap_mm.max(0.01);
+    let z_stock_top = if single_level {
+        (min_cut_z + cutting.ap_mm.max(0.01)).min(0.0)
+    } else if max_horiz_cut_z.is_finite() {
+        (max_horiz_cut_z + cutting.ap_mm.max(0.01)).max(0.0)
+    } else {
+        0.0
+    };
+
+    let span_xy = (xmax - xmin).max(ymax - ymin).max(2.0 * r);
+    let ds = (tool.diameter_mm / 16.0).max(0.10).max(span_xy / 640.0);
+    let x0_grid = xmin - r - 2.0 * ds;
+    let y0_grid = ymin - r - 2.0 * ds;
+    let x1_grid = xmax + r + 2.0 * ds;
+    let y1_grid = ymax + r + 2.0 * ds;
+    let gx = (((x1_grid - x0_grid) / ds).ceil() as usize + 1).clamp(4, 900);
+    let gy = (((y1_grid - y0_grid) / ds).ceil() as usize + 1).clamp(4, 900);
+    let mut stock_z = vec![z_stock_top as f32; gx * gy];
+    let r2 = r * r;
+
+    let chatter_util = |mx: f64, my: f64, woc_frac: f64, dz: f64, ds_xy: f64| -> f64 {
+        if woc_frac <= 1e-6 || cutting.ap_mm <= 0.0 {
+            return 0.0;
+        }
+        // High-frequency spindle-nose/collet nod (0.035 µm/N prior) + tool cantilever + residual
+        // bridge coupling, evaluated against Altintas zero-order regenerative limit (ζ = 0.045)
+        // with full-slot confinement (`woc >= 0.85`) and simultaneous axial-ramp end-tooth coupling.
+        let c_gantry_xy = plant
+            .compliance_x_um_per_n(mx, my)
+            .max(plant.compliance_y_um_per_n(mx, my));
+        let c_chat_um_n = 0.035 + 1.35 * tool.compliance_um_per_n() + 0.08 * c_gantry_xy;
+        let zeta = 0.045;
+        let neg_re_g_mm_n = (c_chat_um_n * 1e-3) / (4.0 * zeta);
+        let nf_avg = (tool.flutes.max(1) as f64) * 0.5;
+        let ap_zero_mm =
+            1.0 / (2.0 * cutting.kc_mpa.max(1.0) * nf_avg * neg_re_g_mm_n).max(1e-9);
+        let k_radial = woc_frac.powf(1.35);
+        let k_slot = 1.0 + 0.35 * ((woc_frac - 0.85) / 0.15).clamp(0.0, 1.0);
+        let k_ramp = if dz < -1e-3 {
+            let ramp_deg = (-dz).atan2(ds_xy.max(1e-3)).to_degrees();
+            1.0 + (0.85 + 0.15 * ramp_deg.min(10.0)) * woc_frac.powi(2)
+        } else {
+            1.0
+        };
+        let k_rpm = (rpm / 11_000.0).clamp(0.82, 1.15).sqrt();
+        (cutting.ap_mm / ap_zero_mm) * k_radial * k_slot * k_ramp * k_rpm
+    };
+
+    let mut slot_ramp_moves = 0usize;
+    let mut slot_moves = 0usize;
+    let mut chatter_hazard_moves = 0usize;
+    let mut open_step_chatter_moves = 0usize;
+    let mut max_chatter_risk = 0.0_f64;
+    let mut max_open_step_chatter_risk = 0.0_f64;
+    let mut open_woc_len_sum = 0.0_f64;
+    let mut open_woc_weight = 0.0_f64;
+    let mut climb_cutting_mm = 0.0_f64;
+    let mut conventional_cutting_mm = 0.0_f64;
+    let mut slot_cutting_mm = 0.0_f64;
+
+    for (mi, &(x0, y0, z0, x1, y1, z1, is_cut, dz)) in segs.iter().enumerate() {
+        if !is_cut {
+            per_move[mi] = (0.0, 0.0, CutMode::Rapid);
+            continue;
+        }
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let ds_xy = dx.hypot(dy);
+
+        if ds_xy < 1e-4 {
+            let ix_lo = (((x1 - r - x0_grid) / ds).floor().max(0.0) as usize).min(gx - 1);
+            let ix_hi = (((x1 + r - x0_grid) / ds).ceil().max(0.0) as usize).min(gx - 1);
+            let iy_lo = (((y1 - r - y0_grid) / ds).floor().max(0.0) as usize).min(gy - 1);
+            let iy_hi = (((y1 + r - y0_grid) / ds).ceil().max(0.0) as usize).min(gy - 1);
+            let (mut engaged, mut disk_tot) = (0usize, 0usize);
+            for iy in iy_lo..=iy_hi {
+                let cy_cell = y0_grid + iy as f64 * ds;
+                for ix in ix_lo..=ix_hi {
+                    let cx_cell = x0_grid + ix as f64 * ds;
+                    if (cx_cell - x1).powi(2) + (cy_cell - y1).powi(2) <= r2 {
+                        disk_tot += 1;
+                        let idx = iy * gx + ix;
+                        if f64::from(stock_z[idx]) > z1 + 1e-4 {
+                            engaged += 1;
+                            stock_z[idx] = z1 as f32;
+                        }
+                    }
+                }
+            }
+            if dz < -1e-3 && engaged > 0 {
+                let woc_frac = (engaged as f64 / disk_tot.max(1) as f64).clamp(0.0, 1.0);
+                let risk = chatter_util(x1, y1, woc_frac, dz, 0.0);
+                max_chatter_risk = max_chatter_risk.max(risk);
+                if risk >= 1.0 {
+                    chatter_hazard_moves += 1;
+                }
+                per_move[mi] = (woc_frac, risk, CutMode::Plunge);
+            } else {
+                per_move[mi] = (0.0, 0.0, CutMode::Air);
+            }
+            continue;
+        }
+
+        let ux = dx / ds_xy;
+        let uy = dy / ds_xy;
+        let n_right = if spindle_cw { (uy, -ux) } else { (-uy, ux) };
+        let x_lo = x0.min(x1) - r;
+        let x_hi = x0.max(x1) + r;
+        let y_lo = y0.min(y1) - r;
+        let y_hi = y0.max(y1) + r;
+        let ix_lo = (((x_lo - x0_grid) / ds).floor().max(0.0) as usize).min(gx - 1);
+        let ix_hi = (((x_hi - x0_grid) / ds).ceil().max(0.0) as usize).min(gx - 1);
+        let iy_lo = (((y_lo - y0_grid) / ds).floor().max(0.0) as usize).min(gy - 1);
+        let iy_hi = (((y_hi - y0_grid) / ds).ceil().max(0.0) as usize).min(gy - 1);
+
+        let n_bins = ((ds_xy / r.max(1.0)).ceil() as usize).clamp(1, 32);
+        let mut bin_s_min = vec![f64::INFINITY; n_bins];
+        let mut bin_s_max = vec![f64::NEG_INFINITY; n_bins];
+        let mut bin_count = vec![0usize; n_bins];
+        let mut s_weighted_sum = 0.0_f64;
+        let mut total_engaged_cells = 0usize;
+        let inv_len2 = 1.0 / (ds_xy * ds_xy);
+
+        for iy in iy_lo..=iy_hi {
+            let py_cell = y0_grid + iy as f64 * ds;
+            for ix in ix_lo..=ix_hi {
+                let px_cell = x0_grid + ix as f64 * ds;
+                let t_proj = (((px_cell - x0) * dx + (py_cell - y0) * dy) * inv_len2).clamp(0.0, 1.0);
+                let qx = x0 + t_proj * dx;
+                let qy = y0 + t_proj * dy;
+                let rx = px_cell - qx;
+                let ry = py_cell - qy;
+                if rx * rx + ry * ry <= r2 + 1e-9 {
+                    let cz = z0 + t_proj * dz;
+                    let idx = iy * gx + ix;
+                    if f64::from(stock_z[idx]) > cz + 1e-4 {
+                        let s_r = rx * n_right.0 + ry * n_right.1;
+                        let bi = ((t_proj * n_bins as f64).floor() as usize).min(n_bins - 1);
+                        bin_s_min[bi] = bin_s_min[bi].min(s_r);
+                        bin_s_max[bi] = bin_s_max[bi].max(s_r);
+                        bin_count[bi] += 1;
+                        s_weighted_sum += s_r;
+                        total_engaged_cells += 1;
+                        stock_z[idx] = cz as f32;
+                    }
+                }
+            }
+        }
+
+        let mut step_wocs: Vec<f64> = (0..n_bins)
+            .filter(|&b| bin_count[b] > 0)
+            .map(|b| {
+                // Cell centers span `[s_min, s_max]`; add `0.5 * ds` when strictly interior to `[-r, r]`
+                // and clamp to `[0, 1]` so full-capsule hits (`[-r, +r]`) evaluate to `1.000`.
+                let span = (bin_s_max[b] - bin_s_min[b] + ds).min(2.0 * r);
+                (span / (2.0 * r)).clamp(0.0, 1.0)
+            })
+            .collect();
+
+        if step_wocs.is_empty() || total_engaged_cells == 0 {
+            per_move[mi] = (0.0, 0.0, CutMode::Air);
+            continue;
+        }
+
+        step_wocs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let woc_frac = step_wocs[step_wocs.len() / 2];
+        let mean_s = s_weighted_sum / total_engaged_cells as f64;
+        let mx = 0.5 * (x0 + x1);
+        let my = 0.5 * (y0 + y1);
+        let risk = chatter_util(mx, my, woc_frac, dz, ds_xy);
+
+        let mode = if woc_frac >= 0.85 {
+            slot_cutting_mm += ds_xy;
+            if dz < -1e-3 {
+                slot_ramp_moves += 1;
+                CutMode::SlotRamp
+            } else {
+                slot_moves += 1;
+                CutMode::Slot
+            }
+        } else {
+            max_open_step_chatter_risk = max_open_step_chatter_risk.max(risk);
+            if risk >= 1.0 {
+                open_step_chatter_moves += 1;
+            }
+            if woc_frac >= 0.25 {
+                open_woc_len_sum += woc_frac * 100.0 * ds_xy;
+                open_woc_weight += ds_xy;
+            }
+            if mean_s >= 0.0 {
+                climb_cutting_mm += ds_xy;
+                CutMode::Climb
+            } else {
+                conventional_cutting_mm += ds_xy;
+                CutMode::Conventional
+            }
+        };
+
+        max_chatter_risk = max_chatter_risk.max(risk);
+        if risk >= 1.0 {
+            chatter_hazard_moves += 1;
+        }
+        per_move[mi] = (woc_frac, risk, mode);
+    }
+
+    let open_total = climb_cutting_mm + conventional_cutting_mm;
+    let (climb_frac_pct, conventional_frac_pct) = if open_total > 1e-6 {
+        (
+            100.0 * climb_cutting_mm / open_total,
+            100.0 * conventional_cutting_mm / open_total,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    let bidirectional_nod_risk = open_total > tool.diameter_mm
+        && climb_frac_pct > 5.0
+        && conventional_frac_pct > 5.0;
+    let mean_open_woc_pct = if open_woc_weight > 1e-6 {
+        open_woc_len_sum / open_woc_weight
+    } else {
+        0.0
+    };
+
+    let mitigation_summary = match (chatter_hazard_moves > 0, bidirectional_nod_risk) {
+        (true, true) => format!(
+            "Chatter hazard on {chatter_hazard_moves} move(s) (peak {max_chatter_risk:.2}x; {slot_ramp_moves} buried 100%-WOC ramp): helical/open entry or shallower peel feed avoids 180 deg slot-ramp coupling; zig-zag conventional passes ({conventional_frac_pct:.0}%) risk top-edge whiskers & spindle-nod shade banding (use unidirectional climb for finish)."
+        ),
+        (true, false) => format!(
+            "Chatter hazard on {chatter_hazard_moves} move(s) (peak {max_chatter_risk:.2}x; {slot_ramp_moves} buried 100%-WOC ramp): avoid ramping inside a 100%-WOC wall slot (helical-enter interior, peel first slot at reduced feed/depth, or step spindle RPM ~15%)."
+        ),
+        (false, true) => format!(
+            "Engagement chatter-free (peak {max_chatter_risk:.2}x < 1.0x), but bidirectional zig-zag mixes {climb_frac_pct:.0}% climb with {conventional_frac_pct:.0}% conventional passes -> add unidirectional climb skim to eliminate cusp whiskers & spindle-nod shade banding."
+        ),
+        (false, false) => format!(
+            "Chatter-free across toolpath (peak {max_chatter_risk:.2}x < 1.0x) with unidirectional climb milling ({climb_frac_pct:.0}% climb, {conventional_frac_pct:.0}% conventional)."
+        ),
+    };
+
+    (
+        per_move,
+        EngagementSummary {
+            spindle_rpm: rpm,
+            tooth_passing_hz,
+            slot_ramp_moves,
+            slot_moves,
+            chatter_hazard_moves,
+            open_step_chatter_moves,
+            max_chatter_risk,
+            max_open_step_chatter_risk,
+            mean_open_woc_pct,
+            climb_cutting_mm,
+            conventional_cutting_mm,
+            slot_cutting_mm,
+            climb_frac_pct,
+            conventional_frac_pct,
+            bidirectional_nod_risk,
+            mitigation_summary,
+        },
+    )
+}
+
 /// Pre-compensate a toolpath against a machine plant + tool. Predicts the per-axis deflection vector
 /// at each point (cut-force components × position-dependent directional machine compliance + tool
 /// compliance, plus the thermal-drift offset when a `ThermalState` is supplied), offsets the G-code
@@ -387,6 +789,7 @@ pub fn compensate(
     thermal: Option<&ThermalState>,
 ) -> CompensationResult {
     let moves = parse_moves(gcode);
+    let (move_eng, engagement) = analyze_engagement(plant, tool, cutting, gcode, &moves);
     let c_tool = tool.compliance_um_per_n();
     let mut points = Vec::with_capacity(moves.len());
     let mut comp_lines: Vec<String> = vec![
@@ -429,9 +832,11 @@ pub fn compensate(
             let residual = (res_vec[0].powi(2) + res_vec[1].powi(2) + res_vec[2].powi(2)).sqrt();
             let th_mag = (th[0].powi(2) + th[1].powi(2) + th[2].powi(2)).sqrt();
             thermal_peak = thermal_peak.max(th_mag);
+            let (woc_frac, chatter_risk, cut_mode) = move_eng[mi];
             points.push(CompPoint {
                 x, y, z, deflection_um: defl, residual_um: residual,
                 deflection_vec_um: defl_vec, residual_vec_um: res_vec, cutting: is_cut,
+                woc_frac, chatter_risk, cut_mode,
             });
             if is_cut {
                 u_sum += defl * defl; u_max = u_max.max(defl);
@@ -471,6 +876,7 @@ pub fn compensate(
         // Duet microstep floor: 1605 lead 5 mm / 200 steps / 16 microsteps ≈ 1.56 µm.
         residual_floor_um: 1.56,
         thermal_peak_um: thermal_peak,
+        engagement,
     }
 }
 
@@ -479,6 +885,7 @@ pub fn duet_home_made() -> MachinePlant {
     MachinePlant {
         name: "Ian's home-made Duet gantry (as-built)".into(),
         envelope_mm: [600.0, 600.0, 100.0],
+        bed_plate_mm: None,
         gantry: Gantry {
             x_bridge: Beam { length_mm: 600.0, section: Section::HollowBox { outer: [40.0, 80.0], inner: [30.0, 70.0] }, e_mpa: 69_000.0, rho_g_cm3: 2.70, count: 1 },
             y_beams: Beam { length_mm: 700.0, section: Section::CompositeBox { outer: [100.0, 140.0], wall: 3.0, wall_e: 200_000.0, fill_e: 35_000.0, fill_rho: 2.30 }, e_mpa: 200_000.0, rho_g_cm3: 7.85, count: 2 },
@@ -487,6 +894,50 @@ pub fn duet_home_made() -> MachinePlant {
         rails: Rails { stiffness_n_um: 150.0, blocks_in_path: 4 },
         screws: Screws { root_dia_mm: 13.5, length_mm: 700.0, e_mpa: 200_000.0 },
         spindle: Spindle { mass_kg: 6.0, power_kw: 3.0 },
+    }
+}
+
+/// Ian's verified 2026-11-25 Duet 2 WiFi router (`M208 X0:300 Y0:320 Z0:100` active travel window
+/// over the `600 × 600 × 15 mm` 6061-T6 base plate, `600 mm` X bridge, HTCNC `4.0KWS1` 4.0 kW
+/// water-cooled spindle). Separate preset so V80/V81 `duet_home_made` numbers stay byte-identical.
+pub fn duet_home_made_calibrated() -> MachinePlant {
+    let mut p = duet_home_made();
+    p.name = "Ian's Duet 2 WiFi (M208 300×320×100 mm, HTCNC 4.0 kW)".into();
+    p.envelope_mm = [300.0, 320.0, 100.0];
+    p.bed_plate_mm = Some([600.0, 600.0, 15.0]);
+    p.spindle = Spindle { mass_kg: 6.5, power_kw: 4.0 };
+    p
+}
+
+/// Verified 2026-11-25 6061-T6 surfacing tool: `⌀ 8.0 × 60 mm` 3-flute DLC carbide flat endmill
+/// choked up to `~24 mm` stickout.
+pub fn duet_6061_surfacing_tool() -> ToolModel {
+    ToolModel { diameter_mm: 8.0, stickout_mm: 24.0, e_mpa: 600_000.0, flutes: 3 }
+}
+
+/// Verified 2026-11-25 6061-T6 surfacing rough/pass-2 cutting regime (`0.30 mm` axial DOC,
+/// `11,000 RPM`, `1,500 mm/min` = `0.045 mm/tooth`, `F500` ramp).
+pub fn duet_6061_surfacing_cutting() -> Cutting {
+    Cutting {
+        kc_mpa: 900.0,
+        ap_mm: 0.30,
+        fz_mm: 0.045,
+        plunge_ap_mm: 0.30,
+        plunge_fz_mm: 0.015,
+        rpm: Some(11_000.0),
+    }
+}
+
+/// Verified 2026-11-25 6061-T6 unidirectional `-X` climb finish regime (`0.05 mm` axial skim,
+/// `12,000 RPM`, `1,600 mm/min` = `0.044 mm/tooth`, `5.0 mm` stepover).
+pub fn duet_6061_finish_cutting() -> Cutting {
+    Cutting {
+        kc_mpa: 900.0,
+        ap_mm: 0.05,
+        fz_mm: 0.044,
+        plunge_ap_mm: 0.05,
+        plunge_fz_mm: 0.008,
+        rpm: Some(12_000.0),
     }
 }
 
@@ -511,7 +962,7 @@ mod tests {
     fn compensation_reduces_error() {
         let p = duet_home_made();
         let tool = ToolModel { diameter_mm: 2.0, stickout_mm: 10.0, e_mpa: 600_000.0, flutes: 2 };
-        let cutting = Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04 };
+        let cutting = Cutting { kc_mpa: 900.0, ap_mm: 0.5, fz_mm: 0.03, plunge_ap_mm: 1.0, plunge_fz_mm: 0.04, rpm: None };
         let gcode = "G21\nG90\nG0 X300 Y300 Z6 F2200\nG1 Z-1 F110\nG1 X350 Y300 Z-1 F420\nG1 X300 Y350 Z-1 F420\n";
         let r = compensate(&p, &tool, &cutting, gcode, 0.15, 11, 11, None);
         assert!(r.stats.uncomp_rms_um > 5.0, "uncompensated ~tens of um");
@@ -555,5 +1006,56 @@ mod tests {
         // With a perfect model (error 0) the thermal drift is fully compensated.
         assert!(r_hot.stats.comp_rms_um < 1e-6, "perfect model compensates thermal");
         assert!(r_hot.loops.thermal.contains("active"));
+    }
+
+    #[test]
+    fn duet_6061_surfacing_flags_row1_slot_ramp_chatter_and_zigzag_vs_climb_finish() {
+        let p = duet_home_made_calibrated();
+        assert_eq!(p.envelope_mm, [300.0, 320.0, 100.0]);
+        assert_eq!(p.spindle.power_kw, 4.0);
+        let tool = duet_6061_surfacing_tool();
+        let cut_rough = duet_6061_surfacing_cutting();
+        let gcode_zigzag = "\
+G21\nG90\nM3 S11000\n\
+G0 X4.0 Y4.0 Z0.2 F2400\n\
+G1 X24.0 Y4.0 Z-0.600 F500\n\
+G1 X4.0 Y4.0 F900\n\
+G1 X296.0 Y4.0 F1500\n\
+G1 Y9.5 F900\n\
+G1 X4.0 Y9.5 F1500\n\
+G1 Y15.0 F900\n\
+G1 X296.0 Y15.0 F1500\n\
+G1 Y20.5 F900\n\
+G1 X4.0 Y20.5 F1500\n";
+        let r_rough = compensate(&p, &tool, &cut_rough, gcode_zigzag, 0.15, 11, 11, None);
+        assert_eq!(r_rough.engagement.slot_ramp_moves, 1, "Row 1 ramp flagged as SlotRamp");
+        assert_eq!(r_rough.engagement.chatter_hazard_moves, 1, "only Row 1 slot-ramp chatters");
+        assert_eq!(r_rough.engagement.open_step_chatter_moves, 0, "69% open stepovers stable");
+        assert!(r_rough.engagement.max_chatter_risk >= 1.0);
+        assert!(r_rough.engagement.max_open_step_chatter_risk < 0.5);
+        assert!((r_rough.engagement.mean_open_woc_pct - 68.75).abs() < 3.0, "woc={}", r_rough.engagement.mean_open_woc_pct);
+        assert!(r_rough.engagement.bidirectional_nod_risk, "zig-zag mixes -X climb and +X conventional");
+
+        let cut_finish = duet_6061_finish_cutting();
+        let gcode_finish = "\
+G21\nG90\nM3 S12000\n\
+G0 X296.0 Y4.0 Z0.2 F3000\n\
+G1 X280.0 Y4.0 Z-0.650 F300\n\
+G1 X296.0 Y4.0 F600\n\
+G1 X4.0 Y4.0 F1600\n\
+G1 X10.0 Y4.0 Z0.200 F900\n\
+G0 X296.0 Y4.0 F3000\n\
+G1 Z-0.650 F600\n\
+G1 Y9.0 F600\n\
+G1 X4.0 Y9.0 F1600\n\
+G1 X10.0 Y9.0 Z0.200 F900\n\
+G0 X296.0 Y9.0 F3000\n\
+G1 Z-0.650 F600\n\
+G1 Y14.0 F600\n\
+G1 X4.0 Y14.0 F1600\n";
+        let r_fin = compensate(&p, &tool, &cut_finish, gcode_finish, 0.15, 11, 11, None);
+        assert_eq!(r_fin.engagement.chatter_hazard_moves, 0, "0.05 mm skim finish is chatter-free");
+        assert_eq!(r_fin.engagement.conventional_cutting_mm, 0.0, "100% unidirectional -X climb");
+        assert!(!r_fin.engagement.bidirectional_nod_risk);
     }
 }

@@ -128,6 +128,38 @@ pub fn resolve_assert_metric(
             return res;
         }
     }
+    if let Some(mkey) = m.strip_prefix("machine.") {
+        let mt = a
+            .machine
+            .as_ref()
+            .ok_or_else(|| format!("metric '{m}' requires a `machine` block"))?;
+        return match mkey.trim() {
+            "uncomp_rms_um" => Ok(mt.stats.uncomp_rms_um),
+            "uncomp_max_um" => Ok(mt.stats.uncomp_max_um),
+            "comp_rms_um" => Ok(mt.stats.comp_rms_um),
+            "comp_max_um" => Ok(mt.stats.comp_max_um),
+            "improvement_pct" => Ok(mt.stats.improvement_pct),
+            "n_cutting" => Ok(mt.stats.n_cutting as f64),
+            "compliance_z_max" => Ok(mt.compliance_map.max),
+            "compliance_z_min" => Ok(mt.compliance_map.min),
+            "gantry_mode_hz" => Ok(mt.modes.first().map(|md| md.freq_hz).unwrap_or(0.0)),
+            "spindle_rpm" => Ok(mt.engagement.spindle_rpm),
+            "tooth_passing_hz" => Ok(mt.engagement.tooth_passing_hz),
+            "slot_ramp_moves" => Ok(mt.engagement.slot_ramp_moves as f64),
+            "slot_moves" => Ok(mt.engagement.slot_moves as f64),
+            "chatter_hazard_moves" => Ok(mt.engagement.chatter_hazard_moves as f64),
+            "open_step_chatter_moves" => Ok(mt.engagement.open_step_chatter_moves as f64),
+            "max_chatter_risk" => Ok(mt.engagement.max_chatter_risk),
+            "max_open_step_chatter_risk" => Ok(mt.engagement.max_open_step_chatter_risk),
+            "mean_stepover_woc_pct" | "mean_open_woc_pct" => Ok(mt.engagement.mean_open_woc_pct),
+            "climb_cutting_mm" => Ok(mt.engagement.climb_cutting_mm),
+            "conventional_cutting_mm" => Ok(mt.engagement.conventional_cutting_mm),
+            "climb_frac_pct" => Ok(mt.engagement.climb_frac_pct),
+            "conventional_frac_pct" => Ok(mt.engagement.conventional_frac_pct),
+            "bidirectional_nod_risk" => Ok(if mt.engagement.bidirectional_nod_risk { 1.0 } else { 0.0 }),
+            other => Err(format!("unknown machine @assert metric 'machine.{other}'")),
+        };
+    }
     if m == "mode_split_12_pct" {
         let freqs = &a
             .modes

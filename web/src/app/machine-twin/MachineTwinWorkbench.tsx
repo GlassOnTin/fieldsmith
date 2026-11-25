@@ -3,11 +3,11 @@
 // link: ?machine-twin=exokey-clamp (mirrors the ui:// resource pattern; docs/design/cnc-machine-twin.md).
 // Engine: fieldsmith_solve::machine via WASM (solveMachineTwin). Abstracts the V80/Q17 proofs.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ui, useApp } from '../ui';
 import { NumberInput, Seg } from '../fields';
 import {
-  machineTwinDefaultPlantWasm,
+  machineTwinPresetConfigWasm,
   solveMachineTwinWasm,
   type MachinePlant,
   type MachineBeam,
@@ -63,6 +63,37 @@ function drawToolpathField(canvas: HTMLCanvasElement, result: MachineTwinResult,
   for (const p of pts) {
     ctx.fillStyle = heatColor(Math.abs(p[field]) / vmax);
     ctx.fillRect((p.x / ex) * W - 1, H - (p.y / ey) * H - 1, 2.5, 2.5);
+  }
+}
+
+function drawEngagementField(canvas: HTMLCanvasElement, result: MachineTwinResult, envelope: [number, number]) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = '#0b0e14';
+  ctx.fillRect(0, 0, W, H);
+  const [ex, ey] = envelope;
+  const sx = (x: number) => (x / ex) * W;
+  const sy = (y: number) => H - (y / ey) * H;
+  for (let i = 0; i < result.points.length; i++) {
+    const p = result.points[i];
+    if (!p.cutting || p.cut_mode === 'air' || p.cut_mode === 'rapid') continue;
+    const prev = i > 0 ? result.points[i - 1] : p;
+    const chatter = (p.chatter_risk ?? 0) >= 1.0;
+    ctx.strokeStyle = chatter
+      ? '#ef4444'
+      : p.cut_mode === 'slot' || p.cut_mode === 'slot_ramp'
+        ? '#f59e0b'
+        : p.cut_mode === 'conventional'
+          ? '#a855f7'
+          : '#22c55e';
+    ctx.lineWidth = chatter ? 3.0 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx(prev.x), sy(prev.y));
+    ctx.lineTo(sx(p.x), sy(p.y));
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillRect(sx(p.x) - 1, sy(p.y) - 1, chatter ? 3.5 : 2.0, chatter ? 3.5 : 2.0);
   }
 }
 
@@ -165,6 +196,7 @@ export function MachineTwinWorkbenchModal() {
   const cyRef = useRef<HTMLCanvasElement | null>(null);
   const deflRef = useRef<HTMLCanvasElement | null>(null);
   const residRef = useRef<HTMLCanvasElement | null>(null);
+  const chatRef = useRef<HTMLCanvasElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -174,10 +206,12 @@ export function MachineTwinWorkbenchModal() {
       setBusy(true);
       setError(null);
       try {
-        const p = machineTwinDefaultPlantWasm();
+        const cfg = machineTwinPresetConfigWasm(u.machineTwinPreset);
         const tp = await loadPresetToolpath(u.machineTwinPreset);
         if (cancelled) return;
-        setPlant(p);
+        setPlant(cfg.plant);
+        setTool(cfg.tool);
+        setCutting(cfg.cutting);
         setGcode(tp);
         setGcodeName(`${u.machineTwinPreset} toolpath`);
       } catch (e) {
@@ -200,7 +234,7 @@ export function MachineTwinWorkbenchModal() {
     }
   }, [plant, tool, cutting, gcode, modelError, thermal]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!result) return;
     if (czRef.current) drawComplianceMap(czRef.current, result.compliance_map);
     if (cxRef.current) drawComplianceMap(cxRef.current, result.compliance_map_x);
@@ -208,6 +242,7 @@ export function MachineTwinWorkbenchModal() {
     const env = (plant?.envelope_mm.slice(0, 2) as [number, number]) || [600, 600];
     if (deflRef.current) drawToolpathField(deflRef.current, result, 'deflection_um', env);
     if (residRef.current) drawToolpathField(residRef.current, result, 'residual_um', env);
+    if (chatRef.current) drawEngagementField(chatRef.current, result, env);
   }, [result, plant]);
 
   if (!u.machineTwinOpen) return null;
@@ -280,6 +315,7 @@ export function MachineTwinWorkbenchModal() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <Field label="diameter" value={tool.diameter_mm} onChange={(v) => setTool({ ...tool, diameter_mm: v })} min={0.1} unit="mm" testId="mt-tool-d" />
                 <Field label="stickout" value={tool.stickout_mm} onChange={(v) => setTool({ ...tool, stickout_mm: v })} min={1} unit="mm" testId="mt-tool-l" />
+                <Field label="flutes" value={tool.flutes ?? 2} onChange={(v) => setTool({ ...tool, flutes: Math.max(1, Math.round(v)) })} min={1} integer testId="mt-tool-flutes" />
                 <Field label="E" value={tool.e_mpa / 1000} onChange={(v) => setTool({ ...tool, e_mpa: v * 1000 })} min={1} unit="GPa" testId="mt-tool-e" />
               </div>
             </div>
@@ -287,8 +323,9 @@ export function MachineTwinWorkbenchModal() {
               <div style={h3}>Cutting</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <Field label="Kc" value={cutting.kc_mpa} onChange={(v) => setCutting({ ...cutting, kc_mpa: v })} min={1} unit="MPa" testId="mt-kc" />
-                <Field label="ap (lateral)" value={cutting.ap_mm} onChange={(v) => setCutting({ ...cutting, ap_mm: v })} min={0.01} unit="mm" testId="mt-ap" />
+                <Field label="ap (axial DOC)" value={cutting.ap_mm} onChange={(v) => setCutting({ ...cutting, ap_mm: v })} min={0.01} unit="mm" testId="mt-ap" />
                 <Field label="fz" value={cutting.fz_mm} onChange={(v) => setCutting({ ...cutting, fz_mm: v })} min={0.001} unit="mm" testId="mt-fz" />
+                <Field label="spindle RPM" value={cutting.rpm ?? 11000} onChange={(v) => setCutting({ ...cutting, rpm: v })} min={500} step={500} unit="RPM" testId="mt-rpm" />
               </div>
             </div>
             <div style={card}>
@@ -333,7 +370,37 @@ export function MachineTwinWorkbenchModal() {
               {result && mapCard('Compliance Y', cyRef, 'machine-twin-compliance-map-y', [result.compliance_map_y.min, result.compliance_map_y.max])}
               {result && mapCard('Deflection field', deflRef, 'machine-twin-deflection-field')}
               {result && mapCard('Residual map', residRef, 'machine-twin-residual-map')}
+              {result && mapCard('Engagement & chatter', chatRef, 'machine-twin-chatter-map')}
             </div>
+            {result && result.engagement && (
+              <div style={card} data-testid="machine-twin-engagement-card">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                  <div style={{ ...h3, margin: 0 }}>Engagement, Slot-Ramp Chatter &amp; Climb / Conventional Finish</div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '11px', fontWeight: 600 }}>
+                    <span data-testid="machine-twin-chatter-badge"
+                      style={{ padding: '2px 7px', borderRadius: '4px', border: '1px solid var(--line)', color: result.engagement.chatter_hazard_moves > 0 ? 'var(--danger)' : 'var(--ok)' }}>
+                      {result.engagement.chatter_hazard_moves > 0
+                        ? `⚠ CHATTER HAZARD (${result.engagement.chatter_hazard_moves} move${result.engagement.chatter_hazard_moves === 1 ? '' : 's'}, peak ${result.engagement.max_chatter_risk.toFixed(2)}×)`
+                        : `✓ STABLE (peak ${result.engagement.max_chatter_risk.toFixed(2)}× < 1.0×)`}
+                    </span>
+                    <span data-testid="machine-twin-finish-badge"
+                      style={{ padding: '2px 7px', borderRadius: '4px', border: '1px solid var(--line)', color: result.engagement.bidirectional_nod_risk ? 'var(--warn)' : 'var(--ok)' }}>
+                      {result.engagement.bidirectional_nod_risk
+                        ? `⚠ ZIG-ZAG NOD BANDING (${result.engagement.climb_frac_pct.toFixed(0)}% climb / ${result.engagement.conventional_frac_pct.toFixed(0)}% conv)`
+                        : `✓ UNIDIRECTIONAL CLIMB (${result.engagement.climb_frac_pct.toFixed(0)}% climb / ${result.engagement.conventional_frac_pct.toFixed(0)}% conv)`}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--text-2)', marginBottom: '5px' }}>
+                  <span>Spindle: <b>{result.engagement.spindle_rpm.toFixed(0)} RPM</b> ({result.engagement.tooth_passing_hz.toFixed(0)} Hz tooth-passing)</span>
+                  <span>Open stepover WOC: <b>{result.engagement.mean_open_woc_pct.toFixed(1)}%</b> (open hazard moves: <b>{result.engagement.open_step_chatter_moves}</b>, peak {result.engagement.max_open_step_chatter_risk.toFixed(2)}×)</span>
+                  <span>100%-WOC slot+ramp moves: <b>{result.engagement.slot_ramp_moves}</b> (level slot: {result.engagement.slot_moves})</span>
+                </div>
+                <div style={{ fontSize: '10.5px', color: 'var(--text-3)' }}>
+                  {result.engagement.mitigation_summary} <span style={{ marginLeft: '6px' }}>Map legend: red = chatter hazard (≥1.0×), amber = 100%-WOC slot, green = climb, violet = conventional.</span>
+                </div>
+              </div>
+            )}
             {result && (
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                 <div style={{ ...card, flex: 1, minWidth: '260px' }}>
@@ -358,7 +425,7 @@ export function MachineTwinWorkbenchModal() {
               </div>
             )}
             <div style={{ fontSize: '10px', color: 'var(--text-3)' }}>
-              Model-accuracy-limited SIMULATION (no machine cut). Assumptions: Kc, epoxy-granite E, tool E, rail contact, CTE — measure (Tier 4) to validate. Deep link: ?machine-twin=exokey-clamp.
+              Model-accuracy-limited SIMULATION (2D swept-disk engagement + zero-order Altintas prior ζ=0.045; tap-test FRF &amp; thermistors are Tier 4). Deep links: ?machine-twin=exokey-clamp · ?machine-twin=duet-6061-surfacing.
             </div>
           </div>
         </div>

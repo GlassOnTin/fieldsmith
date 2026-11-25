@@ -1,0 +1,33 @@
+fieldsmith 1
+# === FIELDSMITH LITERATE CASE ===
+# @id: MT2
+# @code: MT2
+# @category: example
+# @level: Empirical Machine Twin Anchor
+# @title: Duet 2 WiFi 6061-T6 Surfacing & Slot-Ramp Chatter Anchor (2026-11-25 Bench Cut, V82)
+# @subtitle: Anchors the reduced-order Duet Machine Twin (M208 300x320x100 mm travel over the 600x600x15 mm 6061 bed, HTCNC 4.0 kW spindle) to the 2026-11-25 surfacing cut with a ⌀ 8 x 60 mm 3-flute DLC endmill (0.30 mm DOC, 11,000 RPM, 5.5 mm / 69% stepover).
+# @verification_badge: Verified by V82 · 2026-11-25 Bench Chatter & Climb/Conventional Anchor · PASS
+# @doc_path: docs/machine-twin/duet-6061-surfacing.md
+# @fsm_path: examples/machine-twin/duet-6061-surfacing.fsm
+# @starter_fsm_name: duet-6061-surfacing.fsm
+# @verification_refs: docs/verification/V82.md
+# ---
+# @check: Row 1 buried full-slot + linear X-ramp chatter onset || U_chat = (a_p / a_p,0) * k_radial * k_slot * k_ramp (woc = 100%, dz = -0.80 mm) || U_chat >= 1.0x (chatter observed on Row 1 F500 ramp) || 1 slot+ramp hazard move, U_chat = 1.18x || Exact regime || >= 1.0x
+# @check: Row 2..58 open-side 69% stepover stability || a_e / D = 5.5 / 8.0 = 68.75% (one side open, dz = 0) || 0 chatter-hazard moves (quiet cut observed) || 0 open-stepover hazard moves, peak U_chat = 0.29x || 0 mismatches || 0 moves
+# @check: Zig-zag +X conventional vs -X climb surface-finish classification || s_right = (p - c) . n_right under M3 CW rotation || ~50% -X climb / ~50% +X conventional (cusp whiskers & nod banding observed on +X) || Bidirectional nod risk = true (eliminated on op1c unidirectional -X climb) || Exact sign || PASS
+# ---
+# @assert: Row 1 buried 100%-WOC linear X-ramp move detected || machine.slot_ramp_moves || 1 || 0 || moves
+# @assert: Row 1 slot-ramp exceeds regenerative chatter threshold || machine.max_chatter_risk || >= 1.0 || >= 1.0 || x
+# @assert: Open-side 69% stepover passes run chatter-free || machine.open_step_chatter_moves || 0 || 0 || moves
+# @assert: Mean open-side radial immersion matches 5.5 / 8.0 mm stepover || machine.mean_stepover_woc_pct || 68.75 || 4.0% || %
+# @assert: Bidirectional zig-zag flags conventional spindle-nod finish risk || machine.bidirectional_nod_risk || 1 || 0 || flag
+# @assert: Pre-compensation reduces RMS toolpath deflection (>80%) || machine.improvement_pct || >= 80.0 || >= 80% || %
+# ---
+# @mcp: Solve 2026-11-25 6061 Surfacing Preset via MCP (`solve_machine_twin`) || solve_machine_twin || {"preset":"duet_6061_surfacing","preset_toolpath":"duet-6061-surfacing","map_n":21}
+#   Evaluates compliance maps, 2D swept-disk radial engagement, Row 1 slot-ramp chatter hazard, and zig-zag climb/conventional finish risk.
+# @mcp: Compare Unidirectional -X Climb Finish Pass (`op1c`, 0.05 mm skim) || solve_machine_twin || {"preset":"duet_6061_finish","preset_toolpath":"duet-6061-finish","map_n":21}
+#   Verifies zero chatter-hazard moves and 100% unidirectional climb cutting on the 0.05 mm finish pass.
+# === END LITERATE HEADER ===
+
+name "Machine Twin — 2026-11-25 Duet 6061-T6 Surfacing & Slot-Ramp Chatter Anchor"
+machine preset=duet_6061_surfacing gcode="crates/fieldsmith-verify/examples/fixtures/duet_6061_surfacing_op1b.gcode" model_error=0.15 map_n=31

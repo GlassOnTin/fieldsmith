@@ -184,6 +184,34 @@ export function evaluateLiterateAssertOnLevel(
         final_vm_elem?: number;
         timeline?: { max_vm_elem: number }[];
       }[];
+      machine?: {
+        stats: {
+          uncomp_rms_um: number;
+          uncomp_max_um: number;
+          comp_rms_um: number;
+          comp_max_um: number;
+          improvement_pct: number;
+          n_cutting: number;
+        };
+        compliance_map: { min: number; max: number };
+        modes: { freq_hz: number }[];
+        engagement: {
+          spindle_rpm: number;
+          tooth_passing_hz: number;
+          slot_ramp_moves: number;
+          slot_moves: number;
+          chatter_hazard_moves: number;
+          open_step_chatter_moves: number;
+          max_chatter_risk: number;
+          max_open_step_chatter_risk: number;
+          mean_open_woc_pct: number;
+          climb_cutting_mm: number;
+          conventional_cutting_mm: number;
+          climb_frac_pct: number;
+          conventional_frac_pct: number;
+          bidirectional_nod_risk: boolean;
+        };
+      };
     };
     temperature?: (Float64Array | null)[];
   },
@@ -237,6 +265,34 @@ export function evaluateLiterateAssertOnLevel(
       else if (red === 'max') val = sec.max;
       else if (red === 'entry' || red === 'inlet') val = sec.entry;
       else if (red === 'exit' || red === 'outlet') val = sec.exit;
+    }
+  } else if (m.startsWith('machine.')) {
+    const mt = lvl.meta.machine;
+    const mkey = m.slice('machine.'.length).trim();
+    if (mt) {
+      if (mkey === 'uncomp_rms_um') val = mt.stats.uncomp_rms_um;
+      else if (mkey === 'uncomp_max_um') val = mt.stats.uncomp_max_um;
+      else if (mkey === 'comp_rms_um') val = mt.stats.comp_rms_um;
+      else if (mkey === 'comp_max_um') val = mt.stats.comp_max_um;
+      else if (mkey === 'improvement_pct') val = mt.stats.improvement_pct;
+      else if (mkey === 'n_cutting') val = mt.stats.n_cutting;
+      else if (mkey === 'compliance_z_max') val = mt.compliance_map.max;
+      else if (mkey === 'compliance_z_min') val = mt.compliance_map.min;
+      else if (mkey === 'gantry_mode_hz') val = mt.modes[0]?.freq_hz ?? 0;
+      else if (mkey === 'spindle_rpm') val = mt.engagement.spindle_rpm;
+      else if (mkey === 'tooth_passing_hz') val = mt.engagement.tooth_passing_hz;
+      else if (mkey === 'slot_ramp_moves') val = mt.engagement.slot_ramp_moves;
+      else if (mkey === 'slot_moves') val = mt.engagement.slot_moves;
+      else if (mkey === 'chatter_hazard_moves') val = mt.engagement.chatter_hazard_moves;
+      else if (mkey === 'open_step_chatter_moves') val = mt.engagement.open_step_chatter_moves;
+      else if (mkey === 'max_chatter_risk') val = mt.engagement.max_chatter_risk;
+      else if (mkey === 'max_open_step_chatter_risk') val = mt.engagement.max_open_step_chatter_risk;
+      else if (mkey === 'mean_stepover_woc_pct' || mkey === 'mean_open_woc_pct') val = mt.engagement.mean_open_woc_pct;
+      else if (mkey === 'climb_cutting_mm') val = mt.engagement.climb_cutting_mm;
+      else if (mkey === 'conventional_cutting_mm') val = mt.engagement.conventional_cutting_mm;
+      else if (mkey === 'climb_frac_pct') val = mt.engagement.climb_frac_pct;
+      else if (mkey === 'conventional_frac_pct') val = mt.engagement.conventional_frac_pct;
+      else if (mkey === 'bidirectional_nod_risk') val = mt.engagement.bidirectional_nod_risk ? 1 : 0;
     }
   } else {
     const hxKey = m.startsWith('graded.') ? m.slice('graded.'.length) : m;

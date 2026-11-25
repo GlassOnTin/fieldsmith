@@ -5,8 +5,10 @@
 //! the CLI and the browser (gate 1), mirroring the `DeclarativeCoupledSystem` bridge pattern.
 
 use fieldsmith_doc::model::MachineSpec;
+pub use fieldsmith_solve::machine::CompensationResult;
 use fieldsmith_solve::machine::{
-    compensate, duet_home_made, CompensationResult, Cutting, MachinePlant, ThermalState, ToolModel,
+    compensate, duet_6061_finish_cutting, duet_6061_surfacing_cutting, duet_6061_surfacing_tool,
+    duet_home_made, duet_home_made_calibrated, Cutting, MachinePlant, ThermalState, ToolModel,
 };
 
 /// Resolve the machine plant: inline `plant` JSON overrides the preset id.
@@ -16,8 +18,11 @@ pub fn resolve_plant(spec: &MachineSpec) -> Result<MachinePlant, String> {
     }
     match spec.preset.as_str() {
         "duet_home_made" | "duet" => Ok(duet_home_made()),
+        "duet_home_made_300x320" | "duet_calibrated" | "duet_6061_surfacing" | "duet_6061_finish" => {
+            Ok(duet_home_made_calibrated())
+        }
         other => Err(format!(
-            "unknown machine preset '{other}' (expected duet_home_made, or supply plant=<json>)"
+            "unknown machine preset '{other}' (expected duet_home_made or duet_6061_surfacing, or supply plant=<json>)"
         )),
     }
 }
@@ -25,6 +30,9 @@ pub fn resolve_plant(spec: &MachineSpec) -> Result<MachinePlant, String> {
 fn resolve_tool(spec: &MachineSpec) -> Result<ToolModel, String> {
     match &spec.tool_json {
         Some(json) => serde_json::from_str(json).map_err(|e| format!("invalid machine tool JSON: {e}")),
+        None if matches!(spec.preset.as_str(), "duet_6061_surfacing" | "duet_6061_finish") => {
+            Ok(duet_6061_surfacing_tool())
+        }
         None => Ok(ToolModel::default()),
     }
 }
@@ -32,6 +40,8 @@ fn resolve_tool(spec: &MachineSpec) -> Result<ToolModel, String> {
 fn resolve_cutting(spec: &MachineSpec) -> Result<Cutting, String> {
     match &spec.cutting_json {
         Some(json) => serde_json::from_str(json).map_err(|e| format!("invalid machine cutting JSON: {e}")),
+        None if spec.preset == "duet_6061_surfacing" => Ok(duet_6061_surfacing_cutting()),
+        None if spec.preset == "duet_6061_finish" => Ok(duet_6061_finish_cutting()),
         None => Ok(Cutting::default()),
     }
 }

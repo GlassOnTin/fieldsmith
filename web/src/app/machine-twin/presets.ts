@@ -32,12 +32,32 @@ export const PRESETS: PresetMeta[] = [
     description:
       'Ian’s as-built home-made Duet gantry (epoxy-granite steel-box Y beams, 4080 Al X bridge) + the exokey §4.2 G10 double-ball clamp Op-1 toolpath (37k moves).',
   },
+  {
+    id: 'duet-6061-surfacing',
+    label: '6061 fixture surfacing — zig-zag + Row 1 slot-ramp (2026-11-25)',
+    description:
+      'Measured 300×320 mm 6061-T6 pocket skim (⌀ 8×60 mm 3-flute DLC, 0.30 mm DOC, 11,000 RPM, 5.5 mm / 69% stepover): Row 1 100%-WOC linear X-ramp chatters; open-stepover rows cut silently; +X conventional rows show spindle-nod banding.',
+  },
+  {
+    id: 'duet-6061-finish',
+    label: '6061 fixture finish — unidirectional -X climb (0.05 mm skim)',
+    description:
+      'Unidirectional -X climb finish pass (op1c, 0.05 mm skim, 12,000 RPM, 5.0 mm stepover, lifted G0 return): eliminates both slot-ramp chatter and conventional spindle-nod shade banding.',
+  },
 ];
 
 /// Lazy-load a preset's toolpath G-code text (dynamic import keeps it out of the cold-load bundle).
 export async function loadPresetToolpath(presetId: string): Promise<string> {
   if (presetId === 'exokey-clamp') {
     const mod = await import('./exokey-clamp-op1.gcode?raw');
+    return (mod as { default: string }).default;
+  }
+  if (presetId === 'duet-6061-surfacing' || presetId === 'duet_6061_surfacing') {
+    const mod = await import('./duet-6061-surfacing.gcode?raw');
+    return (mod as { default: string }).default;
+  }
+  if (presetId === 'duet-6061-finish' || presetId === 'duet_6061_finish') {
+    const mod = await import('./duet-6061-finish.gcode?raw');
     return (mod as { default: string }).default;
   }
   throw new Error(`unknown machine-twin preset: ${presetId}`);

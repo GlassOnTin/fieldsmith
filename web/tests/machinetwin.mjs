@@ -208,6 +208,63 @@ export async function machinetwinTest(browser, url, { docsDir }) {
     const errorSurfaceAbsent = await page.evaluate(() => !document.querySelector('[data-testid="machine-twin-error"]'));
     check('no spurious error surface on healthy solve (role=alert wired)', errorSurfaceAbsent, 'machine-twin-error absent');
 
+    // ---- K. 2026-11-25 empirical chatter anchor deep link (?machine-twin=duet-6061-surfacing) ---
+    await page.goto(`${url}?machine-twin=duet-6061-surfacing`);
+    await page.waitForFunction(() => window.fieldsmith, null, { timeout: 120000 });
+    await page.waitForSelector('[data-testid="machine-twin-engagement-card"]', { timeout: 120000 });
+    const surf6061 = await page.evaluate(() => {
+      const q = (s) => document.querySelector(s);
+      const c = q('[data-testid="machine-twin-chatter-map"]');
+      let painted = false;
+      let redHazardPx = 0;
+      if (c) {
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let nz = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i] || d[i + 1] || d[i + 2]) nz++;
+          if (d[i] > 200 && d[i + 1] < 100 && d[i + 2] < 100) redHazardPx++;
+        }
+        painted = nz > 100 && redHazardPx > 0;
+      }
+      return {
+        preset: window.fieldsmith.ui.machineTwinPreset,
+        envX: q('[data-testid="mt-env-x"]')?.value,
+        envY: q('[data-testid="mt-env-y"]')?.value,
+        toolD: q('[data-testid="mt-tool-d"]')?.value,
+        flutes: q('[data-testid="mt-tool-flutes"]')?.value,
+        chatterPainted: painted,
+        redHazardPx,
+        chatterBadge: q('[data-testid="machine-twin-chatter-badge"]')?.textContent || '',
+        finishBadge: q('[data-testid="machine-twin-finish-badge"]')?.textContent || '',
+        cardText: q('[data-testid="machine-twin-engagement-card"]')?.textContent || '',
+      };
+    });
+    check('deep link ?machine-twin=duet-6061-surfacing loads 300x320 / ⌀8x3F preset',
+      surf6061.preset === 'duet-6061-surfacing' && surf6061.envX === '300' && surf6061.envY === '320' && surf6061.toolD === '8' && surf6061.flutes === '3',
+      `preset=${surf6061.preset} env=${surf6061.envX}x${surf6061.envY} D=${surf6061.toolD} flutes=${surf6061.flutes}`);
+    check('engagement & chatter canvas painted with Row 1 red hazard segment', surf6061.chatterPainted, `redHazardPx=${surf6061.redHazardPx}`);
+    check('Row 1 buried slot+ramp flagged as CHATTER HAZARD while open rows stay 0 hazard',
+      /CHATTER HAZARD/.test(surf6061.chatterBadge) && /open hazard moves:\s*0/.test(surf6061.cardText) && /100%-WOC slot\+ramp moves:\s*1/.test(surf6061.cardText),
+      surf6061.chatterBadge);
+    check('zig-zag +X conventional rows flag ZIG-ZAG NOD BANDING',
+      /ZIG-ZAG NOD BANDING/.test(surf6061.finishBadge),
+      surf6061.finishBadge);
+
+    // Switching preset to duet-6061-finish (0.05 mm unidirectional -X climb) clears both hazards:
+    await page.selectOption('[data-testid="machine-twin-preset-select"]', 'duet-6061-finish');
+    await page.waitForFunction(() => {
+      const cb = document.querySelector('[data-testid="machine-twin-chatter-badge"]')?.textContent || '';
+      const fb = document.querySelector('[data-testid="machine-twin-finish-badge"]')?.textContent || '';
+      return /STABLE/.test(cb) && /UNIDIRECTIONAL CLIMB/.test(fb);
+    }, null, { timeout: 30000 });
+    const fin6061 = await page.evaluate(() => ({
+      chatterBadge: document.querySelector('[data-testid="machine-twin-chatter-badge"]')?.textContent || '',
+      finishBadge: document.querySelector('[data-testid="machine-twin-finish-badge"]')?.textContent || '',
+    }));
+    check('duet-6061-finish preset clears chatter + switches to UNIDIRECTIONAL CLIMB (100% / 0%)',
+      /STABLE/.test(fin6061.chatterBadge) && /UNIDIRECTIONAL CLIMB/.test(fin6061.finishBadge) && /0%\s*conv/.test(fin6061.finishBadge),
+      `${fin6061.chatterBadge} | ${fin6061.finishBadge}`);
+
     check('no console/page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {
     check('test completed without exception', false, String(e));
