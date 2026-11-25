@@ -1818,6 +1818,52 @@ function DocumentInspector() {
           </button>
         </div>
       </div>
+      {(() => {
+        const overrideIds = new Set<string>();
+        walk(doc.root, (n) => {
+          if (n.material) overrideIds.add(n.material);
+        });
+        const tradeMats = (doc.custom_materials ?? []).filter(
+          (m) => m.role !== 'fluid' && (!overrideIds.has(m.id) || m.id === doc.material),
+        );
+        if (tradeMats.length < 2) return null;
+        return (
+          <div
+            data-testid="doc-material-presets"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '4px',
+              marginTop: '6px',
+              alignItems: 'center',
+            }}
+          >
+            <span style={{ fontSize: '10.5px', color: 'var(--text-2)', fontWeight: 600 }}>
+              Trade presets:
+            </span>
+            {tradeMats.map((m) => {
+              const active = doc.material === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  class={`btn small${active ? ' primary' : ''}`}
+                  data-testid={`doc-preset-${m.id}`}
+                  title={`${m.name} (E = ${(m.e / 1000).toFixed(0)} GPa, σ_y = ${m.yield_strength} MPa, ρ = ${m.density} g/cm³)`}
+                  onClick={() =>
+                    store.transact(`Select material ${m.name}`, (d) => {
+                      d.material = m.id;
+                    })
+                  }
+                  style={{ fontSize: '10.5px', padding: '1px 7px', height: '21px' }}
+                >
+                  {m.id}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
       <ContinuumConstitutiveCard doc={doc} matId={doc.material} testId="doc-continuum-card" />
       {mat && (
         <>

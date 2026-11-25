@@ -1347,3 +1347,40 @@ fn machine_twin_compensation_over_mcp() {
     let err = c.next_reply();
     assert_eq!(err["result"]["isError"].as_bool(), Some(true), "{err}");
 }
+
+#[test]
+fn exokey_clamp_t29_material_and_brinelling_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+    let t29 = include_str!("../../../examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm");
+    c.tool_ok(90, "open", json!({ "doc": t29 }));
+
+    let solved_g10 = c.tool_ok(91, "solve", json!({ "kind": "solve", "dofs": 30000 }));
+    assert_eq!(solved_g10["status"], "ok", "{solved_g10}");
+    let case_g10 = &solved_g10["single"]["cases"][0];
+    let plate_g10 = &case_g10["material_summaries"][0];
+    let hertz_g10 = &case_g10["hertz_reports"][0];
+    assert_eq!(plate_g10["material_id"], "g10_fr4");
+    assert_eq!(hertz_g10["brinells"], false);
+    assert!((hertz_g10["p0_mpa"].as_f64().unwrap() - 145.4656).abs() < 0.2);
+
+    let ver_g10 = c.tool_ok(92, "verify", json!({ "dofs": 30000 }));
+    assert_eq!(ver_g10["verification"]["all_passed"], true, "{ver_g10}");
+
+    // Swap plate material to Al 6061-T6 over MCP -> bowing drops, wedged Hertz brinells!
+    c.tool_ok(93, "set_material", json!({ "material": "al6061_t6" }));
+    let solved_6061 = c.tool_ok(94, "solve", json!({ "kind": "solve", "dofs": 30000 }));
+    let case_6061 = &solved_6061["single"]["cases"][0];
+    let plate_6061 = &case_6061["material_summaries"][0];
+    let hertz_6061 = &case_6061["hertz_reports"][0];
+    assert_eq!(plate_6061["material_id"], "al6061_t6");
+    assert!(
+        plate_6061["max_uz"].as_f64().unwrap() < plate_g10["max_uz"].as_f64().unwrap(),
+        "expected Al 6061 bowing < G10 bowing"
+    );
+    assert_eq!(hertz_6061["brinells"], true);
+    assert!(hertz_6061["yield_sf"].as_f64().unwrap() < 1.0);
+
+    let ver_6061 = c.tool_ok(95, "verify", json!({ "dofs": 30000 }));
+    assert_eq!(ver_6061["verification"]["all_passed"], false, "{ver_6061}");
+}

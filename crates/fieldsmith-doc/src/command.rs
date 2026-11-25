@@ -71,6 +71,12 @@ pub enum DocCommand {
         #[serde(default)]
         case: Option<String>,
     },
+    UpsertHertzContact {
+        contact: HertzContact,
+    },
+    DeleteHertzContact {
+        id: String,
+    },
     UpsertLoad {
         #[serde(default)]
         id: Option<String>,
@@ -395,6 +401,10 @@ pub fn apply_doc_command(doc: &mut Document, cmd: DocCommand) -> Result<DocComma
                 entity_id = Some(id);
                 entity_kind = Some("contact".into());
                 action = Some("deleted".into());
+            } else if retain_removed(&mut doc.hertz_contacts, |h| h.id != id) {
+                entity_id = Some(id);
+                entity_kind = Some("hertz".into());
+                action = Some("deleted".into());
             } else if retain_removed(&mut doc.loads, |l| l.id != id) {
                 entity_id = Some(id);
                 entity_kind = Some("load".into());
@@ -477,6 +487,33 @@ pub fn apply_doc_command(doc: &mut Document, cmd: DocCommand) -> Result<DocComma
             entity_id = Some(cid);
             entity_kind = Some("contact".into());
             action = Some("upserted".into());
+        }
+        DocCommand::UpsertHertzContact { mut contact } => {
+            let hid = resolve_or_fresh_id(doc, Some(&contact.id), "hertz");
+            contact.id = hid.clone();
+            if contact.mat.trim().is_empty() {
+                contact.mat = "part".into();
+            }
+            let act = if let Some(slot) = doc.hertz_contacts.iter_mut().find(|h| h.id == hid) {
+                *slot = contact;
+                "updated"
+            } else {
+                doc.hertz_contacts.push(contact);
+                "created"
+            };
+            entity_id = Some(hid);
+            entity_kind = Some("hertz".into());
+            action = Some(act.into());
+        }
+        DocCommand::DeleteHertzContact { id } => {
+            let before = doc.hertz_contacts.len();
+            doc.hertz_contacts.retain(|h| h.id != id);
+            if doc.hertz_contacts.len() == before {
+                return Err(format!("delete_hertz: no hertz contact named {id:?}"));
+            }
+            entity_id = Some(id);
+            entity_kind = Some("hertz".into());
+            action = Some("deleted".into());
         }
         DocCommand::UpsertLoad {
             id,

@@ -35,7 +35,7 @@ use fieldsmith_solve::{
     HeatFluxBc, P2Mesh, Problem, RobinBc, SolveReport, SolverOptions, SpatialHeatFluxBc,
     SpatialRobinBc, Stress, ThermalRefData, V3,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use fieldsmith_solve::{ContactReport, ContactSolveOutput, Material};
 pub use regions::{face_frame, region_facets, region_facets_exact, FaceFrame, Facet};
@@ -136,6 +136,12 @@ pub struct CaseResult {
     /// Certified unilateral Signorini contact summaries (`contact` statements active on this case).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contact_reports: Vec<ContactReport>,
+    /// Per-material continuum breakdown on multi-material assemblies (`!labelled.is_empty()`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub material_summaries: Vec<MaterialCaseSummary>,
+    /// Analytical Hertzian bearing/socket-rim contact & brinelling checks (`hertz` statements).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hertz_reports: Vec<HertzContactReport>,
     /// Nodal temperature (°C) for a thermal case — the conduction field, rendered with
     /// a legend in the Results lens. `None` on mechanical cases.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,6 +150,47 @@ pub struct CaseResult {
     /// solve's own report). `None` on mechanical cases.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conduction: Option<SolveReport>,
+}
+
+/// Per-material continuum statistics for a solved case in a multi-material assembly.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialCaseSummary {
+    pub material_id: String,
+    pub material_name: String,
+    pub is_primary: bool,
+    pub elements: usize,
+    pub volume_mm3: f64,
+    pub mass_g: f64,
+    pub e_mpa: f64,
+    pub nu: f64,
+    pub yield_mpa: f64,
+    pub max_vm_elem: f64,
+    pub safety_factor: f64,
+    pub max_displacement: f64,
+    pub max_uz: f64,
+}
+
+/// Closed-form Hertzian line or spherical-point bearing contact & brinelling summary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HertzContactReport {
+    pub id: String,
+    pub mode: String,
+    pub target_material_id: String,
+    pub target_material_name: String,
+    pub indenter_material_id: String,
+    pub r_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_length_mm: Option<f64>,
+    pub force_n: f64,
+    pub wedge: f64,
+    pub e_star_mpa: f64,
+    pub half_width_or_radius_mm: f64,
+    pub p0_mpa: f64,
+    pub p0_wedge_mpa: f64,
+    pub target_yield_mpa: f64,
+    pub yield_sf: f64,
+    pub brinell_sf: f64,
+    pub brinells: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -228,6 +275,171 @@ impl std::fmt::Display for SetupError {
 pub fn material_of(doc: &Document) -> Result<materials::Material, SetupError> {
     materials::find(doc, &doc.material)
         .ok_or_else(|| SetupError(format!("unknown material '{}'", doc.material)))
+}
+
+/// Per-material continuum statistics (volume, mass, bowing `|u_z|`, peak `vm_elem`, elastic SF)
+/// on a multi-material tetrahedral mesh.
+pub fn compute_material_summaries(
+    mesh: &P2Mesh,
+    mat_table: &[materials::Material],
+    mat_elem: &[u16],
+    u: &[f64],
+    vm_elem: &[f64],
+) -> Vec<MaterialCaseSummary> {
+    let nm = mat_table.len();
+    let nn = mesh.nodes.len();
+    let mut counts = vec![0usize; nm];
+    let mut vols = vec![0.0f64; nm];
+    let mut max_vm = vec![0.0f64; nm];
+    let mut node_has_mat = vec![false; nm * nn];
+    for (e, tet) in mesh.tets.iter().enumerate() {
+        let mi = mat_elem[e] as usize;
+        counts[mi] += 1;
+        vols[mi] += mesh.tet_volume(e).abs();
+        if let Some(&vm) = vm_elem.get(e) {
+            if vm > max_vm[mi] {
+                max_vm[mi] = vm;
+            }
+        }
+        let base = mi * nn;
+        for &v in tet {
+            node_has_mat[base + v as usize] = true;
+        }
+    }
+    let mut out = Vec::with_capacity(nm);
+    for (mi, m) in mat_table.iter().enumerate() {
+        if counts[mi] == 0 && mi > 0 {
+            continue;
+        }
+        let mut max_disp = 0.0f64;
+        let mut max_uz = 0.0f64;
+        let base = mi * nn;
+        for n in 0..nn {
+            if !node_has_mat[base + n] {
+                continue;
+            }
+            let ux = u.get(3 * n).copied().unwrap_or(0.0);
+            let uy = u.get(3 * n + 1).copied().unwrap_or(0.0);
+            let uz = u.get(3 * n + 2).copied().unwrap_or(0.0);
+            let d = (ux * ux + uy * uy + uz * uz).sqrt();
+            if d > max_disp {
+                max_disp = d;
+            }
+            if uz.abs() > max_uz {
+                max_uz = uz.abs();
+            }
+        }
+        let vol = vols[mi];
+        let mass_g = vol * m.density / 1000.0;
+        let vm = max_vm[mi];
+        let sf = if vm > 1e-12 {
+            m.yield_strength / vm
+        } else {
+            0.0
+        };
+        out.push(MaterialCaseSummary {
+            material_id: m.id.clone(),
+            material_name: m.name.clone(),
+            is_primary: mi == 0,
+            elements: counts[mi],
+            volume_mm3: vol,
+            mass_g,
+            e_mpa: m.e,
+            nu: m.nu,
+            yield_mpa: m.yield_strength,
+            max_vm_elem: vm,
+            safety_factor: sf,
+            max_displacement: max_disp,
+            max_uz,
+        });
+    }
+    out
+}
+
+/// Evaluate closed-form Hertzian line or spherical-point bearing contact & brinelling checks
+/// (`hertz` statements) for `case_name`.
+pub fn evaluate_hertz_contacts(
+    doc: &Document,
+    case_name: &str,
+) -> Result<Vec<HertzContactReport>, SetupError> {
+    let mut out = Vec::new();
+    for hc in &doc.hertz_contacts {
+        if !hc.case.is_empty()
+            && !hc.case.eq_ignore_ascii_case(case_name)
+            && !case_name.contains(&hc.case)
+        {
+            continue;
+        }
+        let target_id = if hc.mat.is_empty() || hc.mat == "part" {
+            &doc.material
+        } else {
+            &hc.mat
+        };
+        let tmat = materials::find(doc, target_id)
+            .ok_or_else(|| SetupError(format!("unknown material '{target_id}' on hertz '{}'", hc.id)))?;
+        let imat = materials::find(doc, &hc.indenter).ok_or_else(|| {
+            SetupError(format!(
+                "unknown indenter material '{}' on hertz '{}'",
+                hc.indenter, hc.id
+            ))
+        })?;
+        let denom = (1.0 - imat.nu * imat.nu) / imat.e.max(1e-12)
+            + (1.0 - tmat.nu * tmat.nu) / tmat.e.max(1e-12);
+        let e_star = 1.0 / denom.max(1e-18);
+        let r = hc.r.max(1e-9);
+        let f_nom = hc.force.max(0.0);
+        let wedge = hc.wedge.max(1e-9);
+        let f_wedge = f_nom * wedge;
+        let line_len = hc
+            .hole_r
+            .map(|hr| 2.0 * std::f64::consts::PI * hr.max(1e-9))
+            .or_else(|| hc.length.map(|l| l.max(1e-9)));
+        let (mode, p0, p0_wedge, half_w) = if let Some(len) = line_len {
+            let fp_nom = f_nom / len;
+            let fp_wedge = f_wedge / len;
+            let p0 = (fp_nom * e_star / (std::f64::consts::PI * r)).sqrt();
+            let p0_w = (fp_wedge * e_star / (std::f64::consts::PI * r)).sqrt();
+            let b = (4.0 * fp_nom * r / (std::f64::consts::PI * e_star)).sqrt();
+            ("line".to_string(), p0, p0_w, b)
+        } else {
+            let a = (3.0 * f_nom * r / (4.0 * e_star)).cbrt();
+            let p0 =
+                (6.0 * f_nom * e_star * e_star / (std::f64::consts::PI.powi(3) * r * r)).cbrt();
+            let p0_w =
+                (6.0 * f_wedge * e_star * e_star / (std::f64::consts::PI.powi(3) * r * r)).cbrt();
+            ("point".to_string(), p0, p0_w, a)
+        };
+        let yield_sf = if p0_wedge > 1e-12 {
+            tmat.yield_strength / p0_wedge
+        } else {
+            1e9
+        };
+        let brinell_sf = if p0_wedge > 1e-12 {
+            1.6 * tmat.yield_strength / p0_wedge
+        } else {
+            1e9
+        };
+        out.push(HertzContactReport {
+            id: hc.id.clone(),
+            mode,
+            target_material_id: tmat.id.clone(),
+            target_material_name: tmat.name.clone(),
+            indenter_material_id: imat.id.clone(),
+            r_mm: r,
+            contact_length_mm: line_len,
+            force_n: f_nom,
+            wedge,
+            e_star_mpa: e_star,
+            half_width_or_radius_mm: half_w,
+            p0_mpa: p0,
+            p0_wedge_mpa: p0_wedge,
+            target_yield_mpa: tmat.yield_strength,
+            yield_sf,
+            brinell_sf,
+            brinells: p0_wedge > tmat.yield_strength,
+        });
+    }
+    Ok(out)
 }
 
 /// Load case names in document order (loads without a case name share "Load 1").
@@ -1331,6 +1543,8 @@ pub fn run_case_with_contacts(
         solve: out.solve_report,
         load_reports: Vec::new(),
         contact_reports: out.reports,
+        material_summaries: Vec::new(),
+        hertz_reports: Vec::new(),
         temperature: None,
         conduction: None,
     })
@@ -1408,6 +1622,8 @@ pub fn run_case(
         solve: rep,
         load_reports: Vec::new(),
         contact_reports: Vec::new(),
+        material_summaries: Vec::new(),
+        hertz_reports: Vec::new(),
         temperature: None,
         conduction: None,
     })
@@ -1687,6 +1903,8 @@ pub fn run_thermal_case(
         solve: rep,
         load_reports: Vec::new(),
         contact_reports,
+        material_summaries: Vec::new(),
+        hertz_reports: Vec::new(),
         temperature: Some(t),
         conduction: Some(creport),
     })
@@ -1787,6 +2005,8 @@ pub(crate) fn run_thermal_case_multi_with_regions(
             solve: creport.clone(),
             load_reports: Vec::new(),
             contact_reports: Vec::new(),
+            material_summaries: Vec::new(),
+            hertz_reports: Vec::new(),
             temperature: Some(t),
             conduction: Some(creport),
         });
@@ -1871,6 +2091,8 @@ pub(crate) fn run_thermal_case_multi_with_regions(
         solve: rep,
         load_reports: Vec::new(),
         contact_reports,
+        material_summaries: Vec::new(),
+        hertz_reports: Vec::new(),
         temperature: Some(t),
         conduction: Some(creport),
     })
@@ -1930,6 +2152,8 @@ pub(crate) struct Prepared {
     pub(crate) region_facet_sets: Vec<Vec<u32>>,
     pub(crate) fixed: Vec<u8>,
     pub(crate) mat: materials::Material,
+    pub(crate) mat_table: Vec<materials::Material>,
+    pub(crate) mat_elem: Vec<u16>,
     pub(crate) young: Vec<f64>,
     pub(crate) yield_elem: Vec<f64>,
     pub(crate) k_elem: Vec<f64>,
@@ -2127,6 +2351,8 @@ pub(crate) fn prepare(
     let fixed = fixed_mask(doc, &mesh, &facets, h)?;
     let mut labelled = Vec::new();
     collect_labelled_volumes(doc, &doc.root, &[], &mut labelled)?;
+    let mut mat_table = vec![mat.clone()];
+    let mut mat_elem = vec![0u16; mesh.tets.len()];
     let mut young = vec![mat.e; mesh.tets.len()];
     let mut yield_elem = vec![mat.yield_strength; mesh.tets.len()];
     let mut k_elem = vec![1.0; mesh.tets.len()];
@@ -2150,11 +2376,20 @@ pub(crate) fn prepare(
                 0.25 * (v0[2] + v1[2] + v2[2] + v3[2]),
             ];
             let mut m_e = &mat;
+            let mut m_idx = 0u16;
             for (_, vexpr, vmat) in &labelled {
                 if expr::eval(vexpr, c).v <= 1e-6 * h {
                     m_e = vmat;
+                    m_idx = if let Some(pos) = mat_table.iter().position(|x| x.id == vmat.id) {
+                        pos as u16
+                    } else {
+                        let pos = mat_table.len() as u16;
+                        mat_table.push(vmat.clone());
+                        pos
+                    };
                 }
             }
+            mat_elem[e] = m_idx;
             young[e] = m_e.e;
             yield_elem[e] = m_e.yield_strength;
             k_elem[e] = m_e.k.unwrap_or(base_k) / base_k;
@@ -2179,6 +2414,8 @@ pub(crate) fn prepare(
         region_facet_sets,
         fixed,
         mat,
+        mat_table,
+        mat_elem,
         young,
         yield_elem,
         k_elem,
@@ -2325,6 +2562,8 @@ pub fn analyse_full(
         region_facet_sets,
         fixed,
         mat,
+        mat_table,
+        mat_elem,
         young,
         yield_elem,
         k_elem,
@@ -2505,6 +2744,8 @@ pub fn analyse_full(
             },
             load_reports: Vec::new(),
             contact_reports: Vec::new(),
+            material_summaries: Vec::new(),
+            hertz_reports: Vec::new(),
             temperature: None,
             conduction: None,
         });
@@ -2516,6 +2757,13 @@ pub fn analyse_full(
     let b_hat = crate::overhang::build_axis_from_angles(build_angles[0], build_angles[1]);
     for c in &mut cases {
         populate_case_peel(c, b_hat, yield_z, shear_z);
+        if mat_table.len() > 1 {
+            c.material_summaries =
+                compute_material_summaries(&mesh, &mat_table, &mat_elem, &c.u, &c.vm_elem);
+        }
+        if !doc.hertz_contacts.is_empty() && (c.temperature.is_none() || doc.loads.is_empty()) {
+            c.hertz_reports = evaluate_hertz_contacts(doc, &c.name)?;
+        }
     }
     let (best_build_angles, min_peak_peel, worst_build_angles, max_peak_peel) =
         sweep_build_orientations(&cases, yield_z, shear_z, None);

@@ -446,6 +446,134 @@ pub fn resolve_assert_metric(
         };
     }
 
+    if matches!(
+        field,
+        "hertz_p0" | "hertz_p0_wedge" | "hertz_yield_sf" | "hertz_brinell_sf" | "hertz_e_star"
+    ) {
+        let pool: &[CaseResult] = &a.cases;
+        let (case_part, hertz_id_opt) = match case_sel.split_once('/') {
+            Some((cp, hid)) => (cp.trim(), Some(hid.trim())),
+            None => (case_sel, None),
+        };
+        let (case, hertz_filter): (&CaseResult, Option<&str>) = if case_part.is_empty() {
+            let c = pool
+                .iter()
+                .find(|c| !c.hertz_reports.is_empty())
+                .or_else(|| pool.first())
+                .ok_or_else(|| format!("metric '{m}': no solved cases"))?;
+            (c, hertz_id_opt)
+        } else if let Some(c) = find_case(pool, case_part) {
+            (c, hertz_id_opt)
+        } else if hertz_id_opt.is_none() {
+            let c = pool
+                .iter()
+                .find(|c| {
+                    c.hertz_reports
+                        .iter()
+                        .any(|r| r.id.eq_ignore_ascii_case(case_part))
+                })
+                .ok_or_else(|| {
+                    format!("metric '{m}': no case or hertz contact matching '{case_part}'")
+                })?;
+            (c, Some(case_part))
+        } else {
+            return Err(format!("metric '{m}': no solved case matching '{case_part}'"));
+        };
+        if case.hertz_reports.is_empty() {
+            return Err(format!(
+                "metric '{m}': case '{}' has no hertz contacts (`hertz ...`)",
+                case.name
+            ));
+        }
+        let selected: Vec<&crate::HertzContactReport> = match hertz_filter {
+            Some(hid) => {
+                let v: Vec<_> = case
+                    .hertz_reports
+                    .iter()
+                    .filter(|r| r.id.eq_ignore_ascii_case(hid))
+                    .collect();
+                if v.is_empty() {
+                    return Err(format!(
+                        "metric '{m}': case '{}' has no hertz contact named '{hid}'",
+                        case.name
+                    ));
+                }
+                v
+            }
+            None => case.hertz_reports.iter().collect(),
+        };
+        return match field {
+            "hertz_p0" => Ok(selected.iter().map(|r| r.p0_mpa).fold(0.0, f64::max)),
+            "hertz_p0_wedge" => Ok(selected.iter().map(|r| r.p0_wedge_mpa).fold(0.0, f64::max)),
+            "hertz_yield_sf" => Ok(selected
+                .iter()
+                .map(|r| r.yield_sf)
+                .fold(f64::INFINITY, f64::min)),
+            "hertz_brinell_sf" => Ok(selected
+                .iter()
+                .map(|r| r.brinell_sf)
+                .fold(f64::INFINITY, f64::min)),
+            "hertz_e_star" => Ok(selected[0].e_star_mpa),
+            _ => unreachable!(),
+        };
+    }
+
+    if field.starts_with("part.") || field.starts_with("mat.") {
+        let case = find_case(&a.cases, case_sel)
+            .ok_or_else(|| format!("metric '{m}': no solved case matching '{case_sel}'"))?;
+        let (mat_target, sub_field) = if let Some(sf) = field.strip_prefix("part.") {
+            (None, sf.trim())
+        } else {
+            let rest_mat = field.strip_prefix("mat.").unwrap();
+            let (mid, sf) = rest_mat.split_once('.').ok_or_else(|| {
+                format!("metric '{m}': expected mat.<material_id>.<field>")
+            })?;
+            (Some(mid.trim()), sf.trim())
+        };
+        if let Some(ms) = if let Some(mid) = mat_target {
+            case.material_summaries
+                .iter()
+                .find(|s| s.material_id.eq_ignore_ascii_case(mid))
+        } else {
+            case.material_summaries
+                .iter()
+                .find(|s| s.is_primary)
+                .or_else(|| case.material_summaries.first())
+        } {
+            return match sub_field {
+                "max_vm_elem" | "vm" => Ok(ms.max_vm_elem),
+                "safety_factor" | "min_safety_factor" | "sf" => Ok(ms.safety_factor),
+                "max_displacement" | "max_disp" | "deflection" => Ok(ms.max_displacement),
+                "max_uz" | "bow_z" => Ok(ms.max_uz),
+                "mass_g" => Ok(ms.mass_g),
+                "volume_mm3" | "vol_mm3" => Ok(ms.volume_mm3),
+                _ => Err(format!("unknown per-material @assert field '{sub_field}' in '{m}'")),
+            };
+        } else if mat_target.is_none() {
+            // Single-material fallback when `material_summaries` is omitted on single-volume parts.
+            return match sub_field {
+                "max_vm_elem" | "vm" => Ok(case.max_vm_elem),
+                "safety_factor" | "min_safety_factor" | "sf" => {
+                    Ok(a.yield_strength / case.max_vm_elem.max(1e-12))
+                }
+                "max_displacement" | "max_disp" | "deflection" => Ok(case.max_displacement),
+                "max_uz" | "bow_z" => Ok((0..a.mesh.nodes.len())
+                    .map(|n| case.u.get(3 * n + 2).copied().unwrap_or(0.0).abs())
+                    .fold(0.0, f64::max)),
+                "mass_g" => Ok(a.mass_g),
+                "volume_mm3" | "vol_mm3" => Ok((0..a.mesh.tets.len())
+                    .map(|e| a.mesh.tet_volume(e).abs())
+                    .sum()),
+                _ => Err(format!("unknown per-material @assert field '{sub_field}' in '{m}'")),
+            };
+        } else {
+            return Err(format!(
+                "metric '{m}': material '{}' not found in assembly summaries",
+                mat_target.unwrap_or("")
+            ));
+        }
+    }
+
     let graded_cases_vec: Vec<CaseResult> = g
         .map(|gr| {
             gr.cases
@@ -921,5 +1049,68 @@ assert \"Toe bearing pressure\" metric=\"max_contact_pressure:Prying/seat\" targ
             "expected all 4 unilateral contact contracts to pass: {rep:?}"
         );
         assert_eq!(a.cases[0].contact_reports.len(), 1);
+    }
+
+    #[test]
+    fn verify_document_evaluates_part_material_and_hertz_brinelling_contracts() {
+        let src = "\
+fieldsmith 1
+name \"Hertz & Multi-Material Clamp Trade Test\"
+custommaterial g10_fr4 name=\"G10/FR4\" e=21000 nu=0.14 yield=345 density=1.85 wall=0.4
+custommaterial al6061_t6 name=\"Al 6061-T6\" e=69000 nu=0.33 yield=276 density=2.70 wall=0.45
+custommaterial al7075_t6 name=\"Al 7075-T6\" e=71000 nu=0.33 yield=503 density=2.81 wall=0.45
+custommaterial steel_hw name=\"Steel\" e=200000 nu=0.30 yield=800 density=7.85 wall=0.8
+material g10_fr4
+let preload = 184.9
+let ball_dia = 4.8
+let sock_dia = 3.6
+let wedge_k = 1.6107
+box plate size=(20, 8, 2) at=(0, 0, 1)
+box pad_l size=(3, 8, 2) at=(-8.5, 0, -1)
+material steel_hw on pad_l
+box pad_r size=(3, 8, 2) at=(8.5, 0, -1)
+material steel_hw on pad_r
+box nut size=(4, 4, 1.5) at=(0, 0, 2.75)
+material steel_hw on nut
+region sup_l = pad_l.nz
+region sup_r = pad_r.nz
+region top_nut = nut.pz
+support fl sup_l fixed=xyz
+support fr sup_r fixed=yz
+load pinch top_nut force=(0, 0, -(preload))
+hertz socket_rim indenter=steel_hw r=ball_dia / 2 hole_r=sock_dia / 2 force=preload / 2 wedge=wedge_k
+assert \"Plate elastic SF\" metric=\"part.safety_factor\" target=\">= 1.2\"
+assert \"Hertz p0 matches V78 G10\" metric=\"hertz_p0:socket_rim\" target=\"145.4656\" tol=\"0.5%\" unit=\"MPa\"
+assert \"Wedged Hertz stays below yield\" metric=\"hertz_yield_sf:socket_rim\" target=\">= 1.0\"
+";
+        let doc = fsm::parse(src).expect("parse hertz doc");
+        // Round-trip print -> parse preserves `hertz` and let expressions.
+        let printed = fsm::print(&doc);
+        assert!(printed.contains("hertz socket_rim"), "{printed}");
+        assert!(printed.contains("r=ball_dia / 2"), "{printed}");
+        let doc_rt = fsm::parse(&printed).expect("re-parse printed hertz doc");
+        assert_eq!(doc_rt.hertz_contacts, doc.hertz_contacts);
+
+        let (_a_g10, _, rep_g10) =
+            verify_document(&doc, None, Resolution::Dofs(8_000), zero_clock).expect("verify g10");
+        assert!(rep_g10.all_passed, "expected G10 to pass: {rep_g10:?}");
+
+        // Swap primary plate material to Al 6061-T6: wedged Hertz p0 (~316.2 MPa) > yield (276 MPa) -> brinells!
+        let mut doc_6061 = doc.clone();
+        doc_6061.material = "al6061_t6".into();
+        let (a_6061, _, rep_6061) =
+            verify_document(&doc_6061, None, Resolution::Dofs(8_000), zero_clock)
+                .expect("verify 6061");
+        assert!(a_6061.cases[0].hertz_reports[0].brinells);
+        assert!(!rep_6061.outcomes[2].passed, "expected Al 6061 hertz_yield_sf < 1.0 to fail");
+
+        // Swap primary plate material to Al 7075-T6: wedged Hertz p0 (~319.6 MPa) < yield (503 MPa) -> elastic!
+        let mut doc_7075 = doc.clone();
+        doc_7075.material = "al7075_t6".into();
+        let (a_7075, _, _rep_7075) =
+            verify_document(&doc_7075, None, Resolution::Dofs(8_000), zero_clock)
+                .expect("verify 7075");
+        assert!(!a_7075.cases[0].hertz_reports[0].brinells);
+        assert!(a_7075.cases[0].hertz_reports[0].yield_sf > 1.5);
     }
 }

@@ -216,6 +216,8 @@ pub(crate) fn run_transient_thermal_case_multi_with_regions(
             solve: last.report.clone(),
             load_reports: Vec::new(),
             contact_reports: Vec::new(),
+            material_summaries: Vec::new(),
+            hertz_reports: Vec::new(),
             temperature: Some(last.temperature.clone()),
             conduction: Some(last.report.clone()),
         };
@@ -385,6 +387,8 @@ pub(crate) fn run_transient_thermal_case_multi_with_regions(
         solve: solve_rep,
         load_reports: Vec::new(),
         contact_reports: Vec::new(),
+        material_summaries: Vec::new(),
+        hertz_reports: Vec::new(),
         temperature: Some(peak_fr.temperature.clone()),
         conduction: Some(peak_fr.report.clone()),
     };

@@ -39,6 +39,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="fieldsmith" android:host="machine-twin" />
+                <data android:scheme="fieldsmith" android:host="example" />
+                <data android:scheme="fieldsmith" android:host="sheet" />
             </intent-filter>
         </activity>
     </application>

@@ -593,6 +593,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 print_load_table(&a.cases);
                 print_contact_table(&a.cases);
+                print_material_table(&a.cases);
+                print_hertz_table(&a.cases);
                 print_system_summary(&a.system, true);
                 if let Some(hdr) = raw_header.as_ref() {
                     print_literate_verification(&doc, hdr, &a, None, verify)?;
@@ -1099,6 +1101,61 @@ fn print_contact_table(cases: &[CaseResult]) {
                 100.0 * r.contact_area_ratio,
                 r.max_liftoff_mm,
                 r.active_set_iters
+            );
+        }
+    }
+}
+
+fn print_material_table(cases: &[CaseResult]) {
+    if !cases.iter().any(|c| !c.material_summaries.is_empty()) {
+        return;
+    }
+    println!(
+        "\n| case | material | E (GPa) | yield (MPa) | vol (mm³) | mass (g) | max |u_z| (mm) | peak vm (MPa) | elastic SF |\n\
+         | :-- | :-- | --: | --: | --: | --: | --: | --: | --: |"
+    );
+    for c in cases {
+        for m in &c.material_summaries {
+            println!(
+                "| {} | {} (`{}`) | {:.1} | {:.1} | {:.1} | {:.3} | {:.4} | {:.2} | {:.2}× |",
+                c.name,
+                m.material_name,
+                m.material_id,
+                m.e_mpa / 1000.0,
+                m.yield_mpa,
+                m.volume_mm3,
+                m.mass_g,
+                m.max_uz,
+                m.max_vm_elem,
+                m.safety_factor
+            );
+        }
+    }
+}
+
+fn print_hertz_table(cases: &[CaseResult]) {
+    if !cases.iter().any(|c| !c.hertz_reports.is_empty()) {
+        return;
+    }
+    println!(
+        "\n| case | hertz | target | E* (MPa) | p0 (MPa) | p0 wedged (MPa) | yield (MPa) | yield SF | brinell SF (1.6·σ_y) | verdict |\n\
+         | :-- | :-- | :-- | --: | --: | --: | --: | --: | --: | :-- |"
+    );
+    for c in cases {
+        for h in &c.hertz_reports {
+            println!(
+                "| {} | `{}` ({}) | `{}` | {:.0} | {:.1} | {:.1} | {:.1} | {:.2}× | {:.2}× | {} |",
+                c.name,
+                h.id,
+                h.mode,
+                h.target_material_id,
+                h.e_star_mpa,
+                h.p0_mpa,
+                h.p0_wedge_mpa,
+                h.target_yield_mpa,
+                h.yield_sf,
+                h.brinell_sf,
+                if h.brinells { "BRINELLS (p0_wedge > σ_y)" } else { "ELASTIC" }
             );
         }
     }

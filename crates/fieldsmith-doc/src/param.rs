@@ -244,6 +244,28 @@ pub fn resolve(doc: &Document, addr: &ParamAddr) -> Result<(), String> {
             )),
         };
     }
+    if doc.hertz_contacts.iter().any(|h| h.id == *id) {
+        return match (attr, addr.comp) {
+            ("r" | "hole_r" | "length" | "force" | "wedge", None) => Ok(()),
+            ("r" | "hole_r" | "length" | "force" | "wedge", Some(_)) => {
+                Err(format!("param {addr}: {attr} takes no component index"))
+            }
+            _ => Err(format!(
+                "param {addr}: hertz {id:?} has no numeric parameter {attr:?} — r, hole_r, length, force, wedge"
+            )),
+        };
+    }
+    if doc.custom_materials.iter().any(|m| m.id == *id) {
+        return match (attr, addr.comp) {
+            ("e" | "nu" | "yield" | "density", None) => Ok(()),
+            ("e" | "nu" | "yield" | "density", Some(_)) => {
+                Err(format!("param {addr}: {attr} takes no component index"))
+            }
+            _ => Err(format!(
+                "param {addr}: custommaterial {id:?} has no numeric parameter {attr:?} — e, nu, yield, density"
+            )),
+        };
+    }
     if id == "fill" && doc.fill.is_some() && doc.find("fill").is_none() {
         return match (attr, addr.comp) {
             (
@@ -519,6 +541,27 @@ fn write_plain(doc: &mut Document, target: &str, attr: &str, comp: Option<usize>
         match (attr, comp) {
             ("k", None) => c.k = v,
             ("gap", None) => c.gap = v,
+            _ => unreachable!("the writer was checked against this statement"),
+        }
+        return;
+    }
+    if let Some(hc) = doc.hertz_contacts.iter_mut().find(|h| h.id == target) {
+        match (attr, comp) {
+            ("r", None) => hc.r = v,
+            ("hole_r", None) => hc.hole_r = Some(v),
+            ("length", None) => hc.length = Some(v),
+            ("force", None) => hc.force = v,
+            ("wedge", None) => hc.wedge = v,
+            _ => unreachable!("the writer was checked against this statement"),
+        }
+        return;
+    }
+    if let Some(m) = doc.custom_materials.iter_mut().find(|m| m.id == target) {
+        match (attr, comp) {
+            ("e", None) => m.e = v,
+            ("nu", None) => m.nu = v,
+            ("yield", None) => m.yield_strength = v,
+            ("density", None) => m.density = v,
             _ => unreachable!("the writer was checked against this statement"),
         }
         return;

@@ -169,7 +169,7 @@ function ViewTools() {
       <button
         class={`btn icon ${ui.tutorialsOpen ? 'on' : ''}`}
         data-testid="open-tutorials-drawer"
-        title="Tutorials, Analytic Verification Tests (A1–A25) & Case Studies (T1–T28)"
+        title="Tutorials, Analytic Verification Tests (A1–A27) & Case Studies (T1–T29)"
         onClick={() => runCommand('tutorials.open')}
       >
         <span style={{ fontWeight: 700, fontSize: '13px', fontFamily: 'var(--mono)' }}>?</span>

@@ -154,6 +154,11 @@ class MainActivity : Activity() {
             val preset = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() } ?: "exokey-clamp"
             return "$root?machine-twin=$preset"
         }
+        if (data.scheme == "fieldsmith" && (data.host == "example" || data.host == "sheet")) {
+            val slug = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() } ?: "exokey-clamp"
+            val extra = data.encodedQuery?.takeIf { it.isNotBlank() }?.let { "&$it" } ?: ""
+            return "$root?example=${Uri.encode(slug)}$extra"
+        }
         return root
     }
 

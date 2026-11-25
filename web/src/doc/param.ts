@@ -233,6 +233,26 @@ export function resolveAddr(doc: Document, addr: ParamAddr): void {
     noIndex(addr, attr);
     return;
   }
+  const hertz = (doc.hertz_contacts ?? []).find((h) => h.id === id);
+  if (hertz) {
+    if (!['r', 'hole_r', 'length', 'force', 'wedge'].includes(attr)) {
+      throw new Error(
+        `param ${addrText(addr)}: hertz ${JSON.stringify(id)} has no numeric parameter ${JSON.stringify(attr)} — r, hole_r, length, force, wedge`,
+      );
+    }
+    noIndex(addr, attr);
+    return;
+  }
+  const cmat = (doc.custom_materials ?? []).find((m) => m.id === id);
+  if (cmat) {
+    if (!['e', 'nu', 'yield', 'density'].includes(attr)) {
+      throw new Error(
+        `param ${addrText(addr)}: custommaterial ${JSON.stringify(id)} has no numeric parameter ${JSON.stringify(attr)} — e, nu, yield, density`,
+      );
+    }
+    noIndex(addr, attr);
+    return;
+  }
   if (id === 'fill' && doc.fill && !findNode(doc, 'fill')) {
     if (attr === 'rotate') {
       if (addr.comp === null || addr.comp < 0 || addr.comp > 2) {
@@ -493,6 +513,23 @@ function writePlain(doc: Document, target: string, attr: string, comp: number | 
   if (contact) {
     if (attr === 'k') contact.k = v;
     else if (attr === 'gap') contact.gap = v;
+    return;
+  }
+  const hertz = (doc.hertz_contacts ?? []).find((h) => h.id === target);
+  if (hertz) {
+    if (attr === 'r') hertz.r = v;
+    else if (attr === 'hole_r') hertz.hole_r = v;
+    else if (attr === 'length') hertz.length = v;
+    else if (attr === 'force') hertz.force = v;
+    else if (attr === 'wedge') hertz.wedge = v;
+    return;
+  }
+  const cmat = (doc.custom_materials ?? []).find((m) => m.id === target);
+  if (cmat) {
+    if (attr === 'e') cmat.e = v;
+    else if (attr === 'nu') cmat.nu = v;
+    else if (attr === 'yield') cmat.yield_strength = v;
+    else if (attr === 'density') cmat.density = v;
     return;
   }
   if (target === 'fill' && doc.fill) {
@@ -881,6 +918,13 @@ export function addressableParams(doc: Document): { addr: string; value: number 
   for (const c of doc.contacts ?? []) {
     push(c.id, 'k', null, c.k);
     push(c.id, 'gap', null, c.gap);
+  }
+  for (const h of doc.hertz_contacts ?? []) {
+    push(h.id, 'r', null, h.r);
+    if (h.hole_r != null) push(h.id, 'hole_r', null, h.hole_r);
+    else if (h.length != null) push(h.id, 'length', null, h.length);
+    push(h.id, 'force', null, h.force);
+    push(h.id, 'wedge', null, h.wedge);
   }
   if (doc.fill && !findNode(doc, 'fill')) {
     push('fill', 'cell', null, doc.fill.cell);

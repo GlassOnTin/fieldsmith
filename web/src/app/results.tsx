@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ui, useApp, RESULTS_SCALE_DEFAULT } from './ui';
 import type { ResultMode, ResultColormap, ResultInterp } from './ui';
 import { store } from '../doc/store';
+import { walk } from '../doc/types';
 import { Seg, NumberInput } from './fields';
 import { viewOverlays, statusItems } from './App';
 import { viewportExtensions } from './ViewportHost';
@@ -4048,6 +4049,137 @@ function ResultsPanel() {
           )}
           {lvl && (
             <>
+          {(() => {
+            const ciIdx = Math.max(0, effCase(lvl));
+            const activeCase = lvl.meta.cases[ciIdx] ?? lvl.meta.cases[0];
+            const matSums = activeCase?.material_summaries ?? [];
+            const hertzReps = activeCase?.hertz_reports ?? [];
+            if (matSums.length === 0 && hertzReps.length === 0) return null;
+            const overrideIds = new Set<string>();
+            walk(store.doc.root, (n) => {
+              if (n.material) overrideIds.add(n.material);
+            });
+            const tradeMats = (store.doc.custom_materials ?? []).filter(
+              (m) => m.role !== 'fluid' && (!overrideIds.has(m.id) || m.id === store.doc.material),
+            );
+            return (
+              <div
+                data-testid="results-material-hertz-card"
+                style={{
+                  margin: '6px 0',
+                  padding: '7px 9px',
+                  background: 'var(--panel-2)',
+                  border: '1px solid var(--line)',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text)' }}>
+                    🔩 Multi-Material &amp; Hertzian Bearing Summary
+                  </span>
+                  {tradeMats.length >= 2 && (
+                    <div
+                      data-testid="results-material-trade-pills"
+                      style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}
+                    >
+                      {tradeMats.map((m) => {
+                        const active = store.doc.material === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            class={`btn small${active ? ' primary' : ''}`}
+                            data-testid={`trade-mat-${m.id}`}
+                            title={`Swap primary material to ${m.name} (E = ${(m.e / 1000).toFixed(0)} GPa, σ_y = ${m.yield_strength} MPa)`}
+                            onClick={() =>
+                              store.transact(`Select material ${m.name}`, (d) => {
+                                d.material = m.id;
+                              })
+                            }
+                            style={{ fontSize: '10px', padding: '1px 6px', height: '20px' }}
+                          >
+                            {m.id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                {matSums.length > 0 && (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table class="num" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }}>
+                      <thead>
+                        <tr style={{ color: 'var(--text-2)', borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                          <th style={{ textAlign: 'left', padding: '2px 4px' }}>Material</th>
+                          <th style={{ padding: '2px 4px' }}>E (GPa)</th>
+                          <th style={{ padding: '2px 4px' }}>|u_z| (mm)</th>
+                          <th style={{ padding: '2px 4px' }}>Peak σ_vM</th>
+                          <th style={{ padding: '2px 4px' }}>SF</th>
+                          <th style={{ padding: '2px 4px' }}>Mass (g)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {matSums.map((ms) => (
+                          <tr key={ms.material_id} style={{ borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                            <td style={{ textAlign: 'left', padding: '2px 4px', fontWeight: ms.is_primary ? 700 : 400, color: 'var(--text)' }}>
+                              {ms.material_id}
+                            </td>
+                            <td style={{ padding: '2px 4px' }}>{(ms.e_mpa / 1000).toFixed(0)}</td>
+                            <td style={{ padding: '2px 4px' }}>{ms.max_uz.toFixed(4)}</td>
+                            <td style={{ padding: '2px 4px' }}>{ms.max_vm_elem.toFixed(1)} MPa</td>
+                            <td style={{ padding: '2px 4px', color: ms.safety_factor >= 1.0 ? 'var(--ok)' : 'var(--danger)', fontWeight: 600 }}>
+                              {ms.safety_factor.toFixed(2)}×
+                            </td>
+                            <td style={{ padding: '2px 4px' }}>{ms.mass_g.toFixed(3)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {hertzReps.length > 0 && (
+                  <div style={{ overflowX: 'auto' }} data-testid="results-hertz-table">
+                    <table class="num" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }}>
+                      <thead>
+                        <tr style={{ color: 'var(--text-2)', borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                          <th style={{ textAlign: 'left', padding: '2px 4px' }}>Hertz Contact</th>
+                          <th style={{ padding: '2px 4px' }}>p₀ (MPa)</th>
+                          <th style={{ padding: '2px 4px' }}>p₀×wedge</th>
+                          <th style={{ padding: '2px 4px' }}>σ_y</th>
+                          <th style={{ padding: '2px 4px' }}>Yield SF</th>
+                          <th style={{ textAlign: 'right', padding: '2px 4px' }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hertzReps.map((hr) => (
+                          <tr key={hr.id} data-testid={`hertz-row-${hr.id}`} style={{ borderBottom: '1px solid var(--line)', textAlign: 'right' }}>
+                            <td style={{ textAlign: 'left', padding: '2px 4px', color: 'var(--text)' }}>
+                              {hr.id} ({hr.target_material_id})
+                            </td>
+                            <td style={{ padding: '2px 4px' }}>{hr.p0_mpa.toFixed(1)}</td>
+                            <td style={{ padding: '2px 4px' }}>{hr.p0_wedge_mpa.toFixed(1)} MPa</td>
+                            <td style={{ padding: '2px 4px' }}>{hr.target_yield_mpa.toFixed(0)}</td>
+                            <td style={{ padding: '2px 4px', fontWeight: 600, color: hr.brinells ? 'var(--danger)' : 'var(--ok)' }}>
+                              {hr.yield_sf.toFixed(2)}×
+                            </td>
+                            <td
+                              data-testid={`hertz-verdict-${hr.id}`}
+                              style={{ padding: '2px 4px', fontWeight: 700, color: hr.brinells ? 'var(--danger)' : 'var(--ok)' }}
+                            >
+                              {hr.brinells ? 'BRINELLS' : 'ELASTIC'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {(() => {
             const litSheet = findMatchingLiterateSheet(store.doc.name);
             const isFluidOrCapillary =

@@ -90,10 +90,45 @@ export function evaluateLiterateAssertOnLevel(
           max_liftoff_mm: number;
           active_set_iters: number;
         }[];
+        material_summaries?: {
+          material_id: string;
+          material_name: string;
+          is_primary: boolean;
+          elements: number;
+          volume_mm3: number;
+          mass_g: number;
+          e_mpa: number;
+          nu: number;
+          yield_mpa: number;
+          max_vm_elem: number;
+          safety_factor: number;
+          max_displacement: number;
+          max_uz: number;
+        }[];
+        hertz_reports?: {
+          id: string;
+          mode: string;
+          target_material_id: string;
+          target_material_name: string;
+          indenter_material_id: string;
+          r_mm: number;
+          contact_length_mm?: number | null;
+          force_n: number;
+          wedge: number;
+          e_star_mpa: number;
+          half_width_or_radius_mm: number;
+          p0_mpa: number;
+          p0_wedge_mpa: number;
+          target_yield_mpa: number;
+          yield_sf: number;
+          brinell_sf: number;
+          brinells: boolean;
+        }[];
       }[];
       max_layer_peel?: number[];
       yield_utilization?: (number | null)[];
       buckling_utilization?: (number | null)[];
+      yield_strength?: number;
       mass_g?: number;
       min_peak_peel?: number;
       max_peak_peel?: number;
@@ -385,6 +420,95 @@ export function evaluateLiterateAssertOnLevel(
           val = Math.max(...reps.map((r) => r.max_liftoff_mm));
         }
       }
+    } else if (
+      ['hertz_p0', 'hertz_p0_wedge', 'hertz_yield_sf', 'hertz_brinell_sf', 'hertz_e_star'].includes(
+        field,
+      )
+    ) {
+      const slashIdx = caseSel.indexOf('/');
+      const casePart = slashIdx >= 0 ? caseSel.slice(0, slashIdx).trim() : caseSel;
+      const hertzIdOpt = slashIdx >= 0 ? caseSel.slice(slashIdx + 1).trim() : '';
+      let chosenCase = lvl.meta.cases[0];
+      let hertzFilter = hertzIdOpt;
+      if (!casePart) {
+        chosenCase =
+          lvl.meta.cases.find((c) => (c.hertz_reports?.length ?? 0) > 0) ?? lvl.meta.cases[0];
+      } else {
+        const idx1 = Number.parseInt(casePart, 10);
+        if (String(idx1) === casePart && idx1 >= 1 && idx1 <= lvl.meta.cases.length) {
+          chosenCase = lvl.meta.cases[idx1 - 1];
+        } else {
+          const lower = casePart.toLowerCase();
+          const byName = lvl.meta.cases.find(
+            (c) => c.name.toLowerCase() === lower || c.name.includes(casePart),
+          );
+          if (byName) {
+            chosenCase = byName;
+          } else if (!hertzIdOpt) {
+            const byHertz = lvl.meta.cases.find((c) =>
+              (c.hertz_reports ?? []).some((r) => r.id.toLowerCase() === lower),
+            );
+            if (byHertz) {
+              chosenCase = byHertz;
+              hertzFilter = casePart;
+            }
+          }
+        }
+      }
+      const reps = (chosenCase?.hertz_reports ?? []).filter(
+        (r) => !hertzFilter || r.id.toLowerCase() === hertzFilter.toLowerCase(),
+      );
+      if (reps.length > 0) {
+        if (field === 'hertz_p0') val = Math.max(...reps.map((r) => r.p0_mpa));
+        else if (field === 'hertz_p0_wedge') val = Math.max(...reps.map((r) => r.p0_wedge_mpa));
+        else if (field === 'hertz_yield_sf') val = Math.min(...reps.map((r) => r.yield_sf));
+        else if (field === 'hertz_brinell_sf') val = Math.min(...reps.map((r) => r.brinell_sf));
+        else if (field === 'hertz_e_star') val = reps[0].e_star_mpa;
+      }
+    } else if (field.startsWith('part.') || field.startsWith('mat.')) {
+      const ci = findCaseIdx(lvl.meta.cases);
+      if (ci >= 0) {
+        const c = lvl.meta.cases[ci];
+        let matTarget: string | null = null;
+        let subField = '';
+        if (field.startsWith('part.')) {
+          subField = field.slice('part.'.length).trim();
+        } else {
+          const restMat = field.slice('mat.'.length);
+          const dot = restMat.indexOf('.');
+          if (dot > 0) {
+            matTarget = restMat.slice(0, dot).trim().toLowerCase();
+            subField = restMat.slice(dot + 1).trim();
+          }
+        }
+        const sums = c.material_summaries ?? [];
+        const ms =
+          matTarget !== null
+            ? sums.find((s) => s.material_id.toLowerCase() === matTarget)
+            : sums.find((s) => s.is_primary) ?? sums[0];
+        if (ms) {
+          if (subField === 'max_vm_elem' || subField === 'vm') val = ms.max_vm_elem;
+          else if (subField === 'safety_factor' || subField === 'min_safety_factor' || subField === 'sf')
+            val = ms.safety_factor;
+          else if (subField === 'max_displacement' || subField === 'max_disp' || subField === 'deflection')
+            val = ms.max_displacement;
+          else if (subField === 'max_uz' || subField === 'bow_z') val = ms.max_uz;
+          else if (subField === 'mass_g') val = ms.mass_g;
+          else if (subField === 'volume_mm3' || subField === 'vol_mm3') val = ms.volume_mm3;
+        } else if (matTarget === null) {
+          if (subField === 'max_vm_elem' || subField === 'vm') val = c.max_vm_elem;
+          else if (
+            (subField === 'safety_factor' || subField === 'min_safety_factor' || subField === 'sf') &&
+            lvl.meta.yield_strength != null
+          ) {
+            val = lvl.meta.yield_strength / Math.max(1e-12, c.max_vm_elem);
+          } else if (subField === 'max_displacement' || subField === 'max_disp' || subField === 'deflection') {
+            val = c.max_displacement;
+          } else if (subField === 'mass_g') {
+            val = lvl.meta.mass_g ?? null;
+          }
+        }
+      }
     } else {
       const ci = findCaseIdx(lvl.meta.cases);
       if (ci >= 0) {
@@ -518,6 +642,7 @@ export const DEFAULT_DOC_PATHS: Record<string, string> = {
   T15: 'docs/tutorials/T15-parametric-2d-sketch-constraints.md',
   T16: 'docs/case-studies/T16-deadcat-fpv-drone-gemini-antenna.md',
   T17: 'docs/case-studies/T17-regenerative-rocket-nozzle.md',
+  T29: 'docs/case-studies/T29-exokey-dogbone-clamp-material-trade.md',
   A1: 'docs/analytic-tests/A1-cantilever-beam-theory.md',
   A2: 'docs/analytic-tests/A2-kirsch-plate-with-hole.md',
   A3: 'docs/analytic-tests/A3-de-laval-revolve-pappus-volume.md',
@@ -563,6 +688,7 @@ export const DEFAULT_FSM_PATHS: Record<string, string> = {
   T26: 'examples/tutorials/T26-graded-gyroid-counterflow-recuperator.fsm',
   T27: 'examples/tutorials/T27-sdf-coupled-regenerative-cooling-jacket.fsm',
   T28: 'examples/tutorials/T28-bench-thermocouple-and-deflection-map-calibration.fsm',
+  T29: 'examples/case-studies/T29-exokey-dogbone-clamp-material-trade.fsm',
   A1: 'examples/analytic/A1-cantilever-beam-theory.fsm',
   A2: 'examples/analytic/A2-kirsch-plate-with-hole.fsm',
   A3: 'examples/analytic/A3-de-laval-revolve-pappus-volume.fsm',
@@ -621,6 +747,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
   T26: ['docs/verification/V36.md', 'docs/verification/V54.md', 'docs/verification/V63.md', 'examples/analytic/A22-darcy-forchheimer-tpms-porous-hx.fsm'],
   T27: ['docs/verification/V20.md', 'docs/verification/V36.md', 'docs/verification/V63.md', 'examples/analytic/A23-sdf-venturi-section-and-coupled-1d-flow.fsm'],
   T28: ['docs/verification/V20.md', 'docs/verification/V63.md', 'crates/fieldsmith-core/src/calibrate.rs'],
+  T29: ['docs/verification/V77.md', 'docs/verification/V78.md'],
   A1: ['docs/verification/V1.md', 'docs/verification/V2.md'],
   A2: ['docs/verification/V3.md'],
   A3: ['docs/verification/V4.md', 'docs/verification/V60.md'],
@@ -652,7 +779,7 @@ export const DEFAULT_VERIFICATION_REFS: Record<string, string[]> = {
 export function getCategoryForSheet(sheet: Pick<TutorialSheet, 'id' | 'category'>): TutorialCategory {
   if (sheet.category) return sheet.category;
   if (sheet.id.startsWith('A')) return 'analytic';
-  if (['T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T16', 'T17', 'T18'].includes(sheet.id)) {
+  if (['T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T16', 'T17', 'T18', 'T29'].includes(sheet.id)) {
     return 'case-study';
   }
   return 'tutorial';
@@ -1194,6 +1321,39 @@ export function findMatchingLiterateSheet(docName: string): TutorialSheet | null
   }
   const exact = TUTORIAL_SHEETS.find((s) => s.starterFsm.includes(`name "${trimmed}"`));
   return exact ?? null;
+}
+
+const SHEET_QUERY_ALIASES: Record<string, string> = {
+  'exokey-clamp': 'T29',
+  'exokey-dogbone-clamp': 'T29',
+  'exokey-clamp-trade': 'T29',
+  'clamp-material-trade': 'T29',
+};
+
+/** Resolve a `?example=<slug>` or `?sheet=<slug>` query value to a shipped `TutorialSheet`. */
+export function resolveSheetByQuerySlug(rawSlug: string): TutorialSheet | null {
+  const slug = (rawSlug || '').trim().replace(/\.fsm$/i, '');
+  if (!slug) return null;
+  const lower = slug.toLowerCase();
+  const aliasId = SHEET_QUERY_ALIASES[lower];
+  if (aliasId) {
+    const aliased = TUTORIAL_SHEETS.find((s) => s.id.toUpperCase() === aliasId);
+    if (aliased) return aliased;
+  }
+  const byId = TUTORIAL_SHEETS.find(
+    (s) => s.id.toLowerCase() === lower || s.code.toLowerCase() === lower,
+  );
+  if (byId) return byId;
+  const byStem = TUTORIAL_SHEETS.find((s) => {
+    const fsmStem = (s.fsmPath ?? '')
+      .split('/')
+      .pop()
+      ?.replace(/\.fsm$/i, '')
+      .toLowerCase();
+    const starterStem = s.starterFsmName.replace(/\.fsm$/i, '').toLowerCase();
+    return fsmStem === lower || starterStem === lower;
+  });
+  return byStem ?? null;
 }
 
 

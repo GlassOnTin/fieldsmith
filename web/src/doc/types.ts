@@ -92,6 +92,18 @@ export interface Contact {
   case?: string | null;
 }
 
+export interface HertzContact {
+  id: string;
+  mat: string;
+  indenter: string;
+  r: number;
+  hole_r?: number | null;
+  length?: number | null;
+  force: number;
+  wedge: number;
+  case?: string;
+}
+
 /** Direction a distributed load pushes in: a global vector, or frame components
  * (x, y, then outward normal n) of the load's region face. */
 export type LoadDir = { form: 'global'; v: Vec3 } | { form: 'local'; v: Vec3 };
@@ -220,6 +232,7 @@ export interface Document {
   regions: Region[];
   supports: Support[];
   contacts?: Contact[];
+  hertz_contacts?: HertzContact[];
   loads: Load[];
   temperatures: Temperature[];
   /** Convective (Robin) bands; the Rust side always serializes the key, and stale
@@ -753,6 +766,7 @@ export function emptyDocument(): Document {
     regions: [],
     supports: [],
     contacts: [],
+    hertz_contacts: [],
     loads: [],
     temperatures: [],
     convections: [],
@@ -784,6 +798,7 @@ export function withLetTables<T extends Document>(doc: T): T {
   doc.convections ??= [];
   doc.heat_fluxes ??= [];
   doc.contacts ??= [];
+  doc.hertz_contacts ??= [];
   doc.sketches ??= [];
   doc.sketch_features ??= [];
   if (doc.fill) doc.fill.rotate ??= [0, 0, 0];

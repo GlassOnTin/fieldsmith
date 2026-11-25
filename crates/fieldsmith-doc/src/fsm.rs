@@ -1825,10 +1825,10 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
                 let mat = Material {
                     name: a.string("name")?.unwrap_or_else(|| id.clone()),
                     id,
-                    e: a.req_num("e")?,
-                    nu: a.req_num("nu")?,
-                    yield_strength: a.req_num("yield")?,
-                    density: a.req_num("density")?,
+                    e: a.req_expr_num("e", "e")?,
+                    nu: a.req_expr_num("nu", "nu")?,
+                    yield_strength: a.req_expr_num("yield", "yield")?,
+                    density: a.req_expr_num("density", "density")?,
                     min_wall: a.num_or("wall", 0.8)?,
                     // Thermal expansion 1/°C (e.g. 2e-5 for an aluminium class); optional,
                     // and a thermal document refuses a structural material without one.
@@ -1845,8 +1845,40 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
                         .string("source")?
                         .unwrap_or_else(|| "User supplied".into()),
                 };
+                doc.consumed.append(&mut a.consumed);
                 a.finish()?;
                 doc.custom_materials.push(mat);
+            }
+            "hertz" => {
+                let id = c.ident("a hertz contact name")?;
+                if doc.hertz_contacts.iter().any(|h| h.id == id) {
+                    return Err(err(format!("Hertz contact '{id}' is defined more than once")));
+                }
+                let mut a = c.attrs(&id, &let_scope(&doc))?;
+                let mat = a.string("mat")?.unwrap_or_else(|| "part".into());
+                let indenter = a.req_string("indenter")?;
+                let r = match a.expr_num("r", "r")? {
+                    Some(v) => v,
+                    None => a.req_expr_num("ball_r", "r")?,
+                };
+                let hole_r = a.expr_num("hole_r", "hole_r")?;
+                let length = a.expr_num("length", "length")?;
+                let force = a.req_expr_num("force", "force")?;
+                let wedge = a.expr_num_or("wedge", "wedge", 1.0)?;
+                let case = a.string("case")?.unwrap_or_default();
+                doc.consumed.append(&mut a.consumed);
+                a.finish()?;
+                doc.hertz_contacts.push(crate::model::HertzContact {
+                    id,
+                    mat,
+                    indenter,
+                    r,
+                    hole_r,
+                    length,
+                    force,
+                    wedge,
+                    case,
+                });
             }
             "sketch" => {
                 if !stack.is_empty() {
@@ -3432,10 +3464,10 @@ pub fn print(doc: &Document) -> String {
             "custommaterial {} name={} e={} nu={} yield={} density={} wall={}",
             m.id,
             q(&m.name),
-            n(m.e),
-            n(m.nu),
-            n(m.yield_strength),
-            n(m.density),
+            p.num_for(&m.id, "e", None, m.e),
+            p.num_for(&m.id, "nu", None, m.nu),
+            p.num_for(&m.id, "yield", None, m.yield_strength),
+            p.num_for(&m.id, "density", None, m.density),
             n(m.min_wall)
         );
         if let Some(a) = m.alpha {
@@ -3486,6 +3518,7 @@ pub fn print(doc: &Document) -> String {
     if !doc.regions.is_empty()
         || !doc.supports.is_empty()
         || !doc.contacts.is_empty()
+        || !doc.hertz_contacts.is_empty()
         || !doc.loads.is_empty()
         || !doc.temperatures.is_empty()
         || !doc.convections.is_empty()
@@ -3533,6 +3566,27 @@ pub fn print(doc: &Document) -> String {
         }
         if !c.case.is_empty() {
             line += &format!(" case={}", q(&c.case));
+        }
+        let _ = writeln!(o, "{line}");
+    }
+    for hc in &doc.hertz_contacts {
+        let mut line = format!("hertz {}", hc.id);
+        if !hc.mat.is_empty() && hc.mat != "part" {
+            line += &format!(" mat={}", hc.mat);
+        }
+        line += &format!(" indenter={}", hc.indenter);
+        line += &format!(" r={}", p.num_for(&hc.id, "r", None, hc.r));
+        if let Some(hr) = hc.hole_r {
+            line += &format!(" hole_r={}", p.num_for(&hc.id, "hole_r", None, hr));
+        } else if let Some(len) = hc.length {
+            line += &format!(" length={}", p.num_for(&hc.id, "length", None, len));
+        }
+        line += &format!(" force={}", p.num_for(&hc.id, "force", None, hc.force));
+        if (hc.wedge - 1.0).abs() > 1e-12 || p.driven(&hc.id, "wedge") {
+            line += &format!(" wedge={}", p.num_for(&hc.id, "wedge", None, hc.wedge));
+        }
+        if !hc.case.is_empty() {
+            line += &format!(" case={}", q(&hc.case));
         }
         let _ = writeln!(o, "{line}");
     }
@@ -5479,6 +5533,7 @@ region bottom = mesh1.p1
                 let path = entry.path();
                 let raw = std::fs::read_to_string(&path).unwrap();
                 count += 1;
+                let mut need_body_asserts = false;
                 if !sub.is_empty() {
                     match parse_literate_header(&raw) {
                         Some(hdr) => {
@@ -5495,10 +5550,7 @@ region bottom = mesh1.p1
                                 ));
                             }
                             if sub == "analytic" && hdr.asserts.is_empty() {
-                                errors.push(format!(
-                                    "{}: analytic case has 0 @assert entries",
-                                    path.display()
-                                ));
+                                need_body_asserts = true;
                             }
                         }
                         None => {
@@ -5508,6 +5560,12 @@ region bottom = mesh1.p1
                 }
                 match parse(&raw) {
                     Ok(doc) => {
+                        if need_body_asserts && doc.asserts.is_empty() {
+                            errors.push(format!(
+                                "{}: analytic case has 0 @assert entries",
+                                path.display()
+                            ));
+                        }
                         let v_errs = doc.validate();
                         if !v_errs.is_empty() {
                             errors.push(format!("{}: validate {:?}", path.display(), v_errs));

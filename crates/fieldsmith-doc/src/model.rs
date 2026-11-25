@@ -17,6 +17,10 @@ pub struct Document {
     /// active-set / semi-smooth Newton normal complementarity (`u · n - gap ≤ 0, p_n ≥ 0`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<Contact>,
+    /// Closed-form Hertzian line or spherical-point bearing contacts (`hertz <id> ...`),
+    /// evaluated against target/indenter elastic moduli and yield/brinelling allowables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hertz_contacts: Vec<HertzContact>,
     pub loads: Vec<Load>,
     /// Fixed boundary temperatures (°C), placed like loads: one region, one value,
     /// one thermal case. See [`Temperature`].
@@ -92,6 +96,7 @@ impl Default for Document {
             regions: Vec::new(),
             supports: Vec::new(),
             contacts: Vec::new(),
+            hertz_contacts: Vec::new(),
             loads: Vec::new(),
             temperatures: Vec::new(),
             convections: Vec::new(),
@@ -534,6 +539,30 @@ pub struct Contact {
     pub k: f64,
     #[serde(default)]
     pub gap: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub case: String,
+}
+
+fn default_wedge_one() -> f64 {
+    1.0
+}
+
+/// Closed-form Hertzian line or spherical-point bearing contact check
+/// (`hertz <id> [mat=<id>] indenter=<id> r=<mm> [hole_r=<mm> | length=<mm>] force=<N> [wedge=<factor>]`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HertzContact {
+    pub id: String,
+    #[serde(default)]
+    pub mat: String,
+    pub indenter: String,
+    pub r: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole_r: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f64>,
+    pub force: f64,
+    #[serde(default = "default_wedge_one")]
+    pub wedge: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub case: String,
 }
@@ -1177,6 +1206,7 @@ impl Document {
                 || self.loads.iter().any(|x| x.id == l.name)
                 || self.supports.iter().any(|x| x.id == l.name)
                 || self.contacts.iter().any(|x| x.id == l.name)
+                || self.hertz_contacts.iter().any(|x| x.id == l.name)
                 || self.temperatures.iter().any(|x| x.id == l.name)
                 || self.convections.iter().any(|x| x.id == l.name)
                 || self.heat_fluxes.iter().any(|x| x.id == l.name)
@@ -1203,6 +1233,8 @@ impl Document {
             let named = ids.contains(&c.target)
                 || self.loads.iter().any(|l| l.id == c.target)
                 || self.contacts.iter().any(|ct| ct.id == c.target)
+                || self.hertz_contacts.iter().any(|hc| hc.id == c.target)
+                || self.custom_materials.iter().any(|m| m.id == c.target)
                 || (c.target == "fill" && self.fill.is_some())
                 || (c.target == "hx" && self.hx.is_some())
                 || self.temperatures.iter().any(|t| t.id == c.target)
@@ -1835,6 +1867,39 @@ impl Document {
                 errs.push(format!("Unknown material '{}' on '{}'", m, n.id));
             }
         });
+        for hc in &self.hertz_contacts {
+            if !hc.mat.is_empty()
+                && hc.mat != "part"
+                && crate::materials::find(self, &hc.mat).is_none()
+            {
+                errs.push(format!("Unknown material '{}' on hertz '{}'", hc.mat, hc.id));
+            }
+            if crate::materials::find(self, &hc.indenter).is_none() {
+                errs.push(format!(
+                    "Unknown indenter material '{}' on hertz '{}'",
+                    hc.indenter, hc.id
+                ));
+            }
+            if !hc.r.is_finite() || hc.r <= 0.0 {
+                errs.push(format!("Hertz '{}' radius r must be positive", hc.id));
+            }
+            if let Some(hr) = hc.hole_r {
+                if !hr.is_finite() || hr <= 0.0 {
+                    errs.push(format!("Hertz '{}' hole_r must be positive", hc.id));
+                }
+            }
+            if let Some(len) = hc.length {
+                if !len.is_finite() || len <= 0.0 {
+                    errs.push(format!("Hertz '{}' length must be positive", hc.id));
+                }
+            }
+            if !hc.force.is_finite() || hc.force < 0.0 {
+                errs.push(format!("Hertz '{}' force must be non-negative", hc.id));
+            }
+            if !hc.wedge.is_finite() || hc.wedge <= 0.0 {
+                errs.push(format!("Hertz '{}' wedge must be positive", hc.id));
+            }
+        }
         // Colours travel to the 3MF writer as `displaycolor` (`#` + 6 or 8 hex digits);
         // a malformed value cannot render in the viewport either, so name it here.
         Self::for_each_coloured(&self.root, &mut |n, c| {
@@ -2223,6 +2288,7 @@ impl Document {
         taken.extend(self.regions.iter().map(|r| r.id.clone()));
         taken.extend(self.supports.iter().map(|r| r.id.clone()));
         taken.extend(self.contacts.iter().map(|r| r.id.clone()));
+        taken.extend(self.hertz_contacts.iter().map(|r| r.id.clone()));
         taken.extend(self.loads.iter().map(|r| r.id.clone()));
         taken.extend(self.temperatures.iter().map(|r| r.id.clone()));
         taken.extend(self.lets.iter().map(|l| l.name.clone()));

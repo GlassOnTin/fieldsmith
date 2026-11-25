@@ -425,6 +425,42 @@ export interface ContactReport {
   active_set_iters: number;
 }
 
+export interface MaterialCaseSummary {
+  material_id: string;
+  material_name: string;
+  is_primary: boolean;
+  elements: number;
+  volume_mm3: number;
+  mass_g: number;
+  e_mpa: number;
+  nu: number;
+  yield_mpa: number;
+  max_vm_elem: number;
+  safety_factor: number;
+  max_displacement: number;
+  max_uz: number;
+}
+
+export interface HertzContactReport {
+  id: string;
+  mode: string;
+  target_material_id: string;
+  target_material_name: string;
+  indenter_material_id: string;
+  r_mm: number;
+  contact_length_mm?: number | null;
+  force_n: number;
+  wedge: number;
+  e_star_mpa: number;
+  half_width_or_radius_mm: number;
+  p0_mpa: number;
+  p0_wedge_mpa: number;
+  target_yield_mpa: number;
+  yield_sf: number;
+  brinell_sf: number;
+  brinells: boolean;
+}
+
 export interface CaseSummary {
   name: string;
   max_von_mises: number;
@@ -441,6 +477,10 @@ export interface CaseSummary {
   load_reports?: LoadReport[];
   /** Certified per-patch 3D unilateral Signorini–Winkler contact reports when active. */
   contact_reports?: ContactReport[];
+  /** Per-material continuum breakdown on multi-material assemblies. */
+  material_summaries?: MaterialCaseSummary[];
+  /** Analytical Hertzian bearing/socket-rim contact & brinelling checks (`hertz` statements). */
+  hertz_reports?: HertzContactReport[];
   /** Thermal case only (M14): the nodal °C field, and the conduction solve's own
    * report (`solve` is the expansion solve's report). */
   temperature?: number[];
