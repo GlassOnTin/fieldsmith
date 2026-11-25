@@ -38,6 +38,105 @@ impl FastenerFixingSystem {
     pub fn dof_index(station: usize, field: usize) -> usize {
         station * FASTENER_N_FIELDS + field
     }
+
+    /// Infer the helical sliding friction coefficient `μ_t` (`epistemic_theta[0]`) that reconciles
+    /// an explicit `(torque_nm, preload_n)` pair in a `.fsm` document (e.g. `T14` polymer
+    /// self-tapping `μ_t ≈ 0.35` vs nominal aerospace `μ_t = 0.16`).
+    pub fn infer_mu_thread_for_preload(design_p: &[f64], target_preload_n: f64) -> Option<f64> {
+        if !(target_preload_n.is_finite() && target_preload_n > 1.0) {
+            return None;
+        }
+        let nom = unpack_params(design_p, &[0.16, 7.5, 62.0, 0.24]);
+        let net_torque_nmm = (nom.t_inst_nm - nom.t_form_nm).max(0.02) * 1.0e3;
+        let target_arm_mm = net_torque_nmm / target_preload_n;
+        let d_pitch = nom.d_nom - 0.64952 * nom.pitch;
+        let r_t = 0.5 * d_pitch;
+        let r_h = 0.625 * nom.d_nom;
+        let alpha_rad = if nom.e_sub_gpa < 10.0 {
+            15.0_f64.to_radians()
+        } else {
+            30.0_f64.to_radians()
+        };
+        let lead_mm = nom.pitch / (2.0 * PI);
+        let rhs = target_arm_mm - lead_mm;
+        if rhs <= 0.0 {
+            return Some(0.03);
+        }
+        let k_flank = r_t / alpha_rad.cos();
+        // Below `mu_t = 0.40 / 1.08`, `mu_h = 1.08 * mu_t`; above, `mu_h` saturates at `0.40`.
+        let mu_unclamped = rhs / (k_flank + 1.08 * r_h);
+        let mu = if mu_unclamped * 1.08 <= 0.40 {
+            mu_unclamped
+        } else {
+            (rhs - 0.40 * r_h) / k_flank
+        };
+        Some(mu.clamp(0.03, 0.60))
+    }
+
+    fn build_3d_fsm_with_theta(&self, design_p: &[f64], epistemic_theta: &[f64]) -> Option<String> {
+        let theta = if epistemic_theta.len() >= 4 {
+            epistemic_theta
+        } else {
+            &[0.16, 7.5, 62.0, 0.24]
+        };
+        let params = unpack_params(design_p, theta);
+        let mat_id = if params.e_sub_gpa < 5.0 {
+            "petg"
+        } else if params.e_sub_gpa > 250.0 {
+            "sic_jwst"
+        } else {
+            "alsi10mg"
+        };
+        let pilot_r = (0.41 * params.d_nom * 100.0).round() / 100.0;
+        let boss_r = (0.5 * params.boss_od * 100.0).round() / 100.0;
+        let preload_n = (params.f_preload * 10.0).round() / 10.0;
+        let torque_nm = (params.t_inst_nm * 100.0).round() / 100.0;
+        let eng_h = (params.l_eng * 100.0).round() / 100.0;
+        let shank_r = (0.5 * params.d_nom * 100.0).round() / 100.0;
+        let head_r = ((0.875 * params.d_nom).min(boss_r - 0.8) * 100.0).round() / 100.0;
+        let spotface_r = ((head_r + 1.0).min(boss_r - 0.4) * 100.0).round() / 100.0;
+        let bite_major = (0.45 * params.d_nom * 100.0).round() / 100.0;
+        let boss_z = ((0.5 * eng_h - 2.0) * 100.0).round() / 100.0;
+        let z_top = 2.0 + 0.5 * eng_h - (2.0 - boss_z);
+        let spotface_z = ((z_top - 0.2) * 100.0).round() / 100.0;
+        let bore_z = ((boss_z + 0.2) * 100.0).round() / 100.0;
+        let bite_z = ((z_top - 2.8) * 100.0).round() / 100.0;
+        let shank_h = (0.75 * eng_h * 100.0).round() / 100.0;
+        let shank_z = ((z_top - 0.5 * shank_h + 0.5) * 100.0).round() / 100.0;
+        let head_z = ((z_top + 0.8) * 100.0).round() / 100.0;
+
+        Some(format!(
+            "fieldsmith 1\n\
+             name \"Fastener Fixing Envelope Twin\"\n\
+             material {mat_id}\n\
+             let screw_d = {:.2}\n\
+             let screw_pitch = {:.2}\n\
+             let pilot_r = {pilot_r}\n\
+             let boss_r = {boss_r}\n\
+             let eng_len = {eng_h}\n\
+             let torque_nm = {torque_nm}\n\
+             let preload_n = {preload_n}\n\
+             \n\
+             box flange_base size=(36, 26, 6) at=(0, 0, -3) round=1.2\n\
+             cylinder receiving_boss r=boss_r h=eng_len at=(0, 0, {boss_z}) round=0.4 blend=0.6\n\
+             cylinder seat_spotface r={spotface_r} h=0.8 at=(0, 0, {spotface_z}) subtract\n\
+             cylinder self_tap_bore r=pilot_r h=eng_len at=(0, 0, {bore_z}) subtract\n\
+             torus thread_bite_ring major={bite_major} minor=0.35 at=(0, 0, {bite_z}) subtract\n\
+             cylinder screw_shank r={shank_r} h={shank_h} at=(0, 0, {shank_z})\n\
+             cylinder screw_head r={head_r} h=3.8 at=(0, 0, {head_z})\n\
+             material ti64 on screw_shank\n\
+             material ti64 on screw_head\n\
+             color \"#94A3B8\" on screw_shank\n\
+             color \"#94A3B8\" on screw_head\n\
+             \n\
+             region mount_bottom = flange_base.nz\n\
+             region screw_clamp_seat = screw_head.top\n\
+             support base_fix mount_bottom fixed=xyz\n\
+             load clamp_preload screw_clamp_seat preload=preload_n\n\
+             solve\n",
+            params.d_nom, params.pitch
+        ))
+    }
 }
 
 impl CoupledEngineeringSystem for FastenerFixingSystem {
@@ -538,47 +637,16 @@ impl CoupledEngineeringSystem for FastenerFixingSystem {
     }
 
     fn build_3d_fsm(&self, design_p: &[f64]) -> Option<String> {
-        let params = unpack_params(design_p, &[0.16, 7.5, 62.0, 0.24]);
-        let mat_id = if params.e_sub_gpa < 5.0 {
-            "petg"
-        } else if params.e_sub_gpa > 250.0 {
-            "sic_jwst"
-        } else {
-            "alsi10mg"
-        };
-        let pilot_r = (0.41 * params.d_nom * 100.0).round() / 100.0;
-        let boss_r = (0.5 * params.boss_od * 100.0).round() / 100.0;
-        let preload_n = (params.f_preload * 10.0).round() / 10.0;
-        let torque_nm = (params.t_inst_nm * 100.0).round() / 100.0;
-        let eng_h = (params.l_eng * 100.0).round() / 100.0;
+        self.build_3d_fsm_with_theta(design_p, &[0.16, 7.5, 62.0, 0.24])
+    }
 
-        Some(format!(
-            "fieldsmith 1\n\
-             name \"Fastener Fixing Envelope Twin\"\n\
-             material {mat_id}\n\
-             let screw_d = {:.2}\n\
-             let screw_pitch = {:.2}\n\
-             let pilot_r = {pilot_r}\n\
-             let boss_r = {boss_r}\n\
-             let eng_len = {eng_h}\n\
-             let torque_nm = {torque_nm}\n\
-             let preload_n = {preload_n}\n\
-             \n\
-             box flange_base size=(28, 22, 6) at=(0, 0, -3) round=1\n\
-             cylinder receiving_boss r=boss_r h=eng_len at=(0, 0, 2) round=0.4 blend=0.6\n\
-             cylinder seat_spotface r=4.2 h=0.8 at=(0, 0, 5.8) subtract\n\
-             cylinder self_tap_bore r=pilot_r h=eng_len at=(0, 0, 2.2) subtract\n\
-             torus thread_bite_ring major=1.8 minor=0.35 at=(0, 0, 3.2) subtract\n\
-             cylinder screw_collar r=3.5 h=2.8 at=(0, 0, 7.3) round=0.3\n\
-             material ti64 on screw_collar\n\
-             \n\
-             region mount_bottom = flange_base.nz\n\
-             region screw_clamp_seat = seat_spotface.bottom + self_tap_bore.side\n\
-             support base_fix mount_bottom fixed=xyz\n\
-             load clamp_preload screw_clamp_seat preload=preload_n\n\
-             solve\n",
-            params.d_nom, params.pitch
-        ))
+    fn build_3d_fsm_from_state(
+        &self,
+        _state: &[f64],
+        design_p: &[f64],
+        epistemic_theta: &[f64],
+    ) -> Option<String> {
+        self.build_3d_fsm_with_theta(design_p, epistemic_theta)
     }
 }
 

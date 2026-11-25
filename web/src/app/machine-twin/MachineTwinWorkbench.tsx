@@ -251,7 +251,7 @@ export function MachineTwinWorkbenchModal() {
 
         {error && (
           <div role="alert" data-testid="machine-twin-error" data-kind="results"
-            style={{ margin: '10px 12px 0', padding: '8px 12px', background: 'rgba(244,63,94,0.15)', border: '1px solid var(--bad)', borderRadius: '6px', color: 'var(--bad)', fontSize: '12px' }}>
+            style={{ margin: '10px 12px 0', padding: '8px 12px', background: 'rgba(244,63,94,0.15)', border: '1px solid var(--danger)', borderRadius: '6px', color: 'var(--danger)', fontSize: '12px' }}>
             {error}
           </div>
         )}

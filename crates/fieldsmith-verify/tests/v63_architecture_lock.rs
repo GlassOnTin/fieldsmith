@@ -170,9 +170,13 @@ fn v63_architecture_lock() {
         tools.iter().any(|t| t["name"] == "delete_observe"),
         "expected delete_observe in TOOLS_JSON"
     );
+    assert!(
+        tools.iter().any(|t| t["name"] == "solve_machine_twin"),
+        "expected solve_machine_twin in TOOLS_JSON"
+    );
     report.check(Check::absolute(
         "Advertised MCP tools in TOOLS_JSON",
-        52.0,
+        53.0,
         tool_count as f64,
         "tools",
         0.0,
@@ -257,7 +261,9 @@ fn v63_architecture_lock() {
                     && reparsed.sketch_features == doc.sketch_features
                     && reparsed.system_block == doc.system_block
                     && reparsed.contacts == doc.contacts
+                    && reparsed.hertz_contacts == doc.hertz_contacts
                     && reparsed.hx == doc.hx
+                    && reparsed.machine_block == doc.machine_block
                 {
                     out.roundtripped = true;
                 } else {

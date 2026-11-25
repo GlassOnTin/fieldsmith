@@ -3079,6 +3079,62 @@ solve tref=20
     )
 }
 
+fn coupled_pack_seed_aliases(id: &str) -> Option<&'static [(&'static str, usize)]> {
+    match id {
+        "regen_nozzle_h2_v1" => Some(&[
+            ("throat_ch_mm", 0),
+            ("liner_wall_mm", 1),
+            ("tbc_um", 2),
+            ("coolant_mdot_kg_s", 3),
+        ]),
+        "annular_swirl_spray_combustor_v1" => {
+            Some(&[("orifice_r", 2), ("swirl_slot_r", 1), ("swirl_offset", 0)])
+        }
+        "pilkington_float_bath_cvd_coater_v1" => Some(&[
+            ("h_sill", 0),
+            ("q_beam", 2),
+            ("p_h2", 3),
+            ("i_motor", 4),
+        ]),
+        "solar_candle_ignition_v1" => Some(&[
+            ("d_lens", 0),
+            ("f_lens", 1),
+            ("i_solar", 3),
+            ("wick_len", 4),
+        ]),
+        "jwst_fastener_fixing_envelope_v1" => Some(&[
+            ("torque_nm", 0),
+            ("screw_d", 1),
+            ("screw_pitch", 2),
+            ("eng_len", 3),
+        ]),
+        "deadcat_4in_gemini_antenna_v1" => Some(&[
+            ("cfrp_standoff_mm", 0),
+            ("gemini_l900_mm", 1),
+            ("gemini_l2400_mm", 2),
+            ("gemini_skew_deg", 3),
+            ("antenna_elev_mm", 4),
+            ("tpu_pod_wall_mm", 5),
+            ("match_series_nh", 6),
+            ("match_shunt_pf", 7),
+        ]),
+        _ => None,
+    }
+}
+
+/// Whether `lets` supplies at least one design-lever `let` binding for the named coupled pack.
+/// Standalone analytic benchmarks (e.g. `A13`, which declares `coupled` for UI workbench
+/// association while defining literal 3D geometry and loads with zero pack `let`s) return `false`
+/// so solve-time projection does not overwrite their custom 3D model.
+pub fn coupled_pack_has_seed_lets(id: &str, lets: &[(String, f64)]) -> bool {
+    let Some(aliases) = coupled_pack_seed_aliases(id) else {
+        return false;
+    };
+    aliases
+        .iter()
+        .any(|(name, _)| lets.iter().any(|(n, _)| n == name))
+}
+
 /// CLI solve-time projection bridge: solve the named coupled pack at the design point seeded
 /// from the document's `let`s (pack-specific aliases preserve the static design point — e.g. T9
 /// `orifice_r` = 3.2 vs the builder nominal 2.6), then return its projected 3D `.fsm` twin.
@@ -3097,25 +3153,18 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
         }
         p
     }
+    let aliases = coupled_pack_seed_aliases(id)?;
     match id {
         "regen_nozzle_h2_v1" => {
             let sys = RegenerativeCooledNozzleSystem::default();
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("throat_ch_mm", 0), ("liner_wall_mm", 1), ("tbc_um", 2), ("coolant_mdot_kg_s", 3)],
-                lets,
-            );
+            let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "annular_swirl_spray_combustor_v1" => {
             let sys = AnnularSwirlSprayCombustorSystem::default();
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("orifice_r", 2), ("swirl_slot_r", 1), ("swirl_offset", 0)],
-                lets,
-            );
+            let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
@@ -3123,11 +3172,7 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
         "pilkington_float_bath_cvd_coater_v1" => {
             let case = crate::float_bath::CffCase::uk5_reference().ok()?;
             let sys = crate::float_bath::FloatBathCoaterDesignSystem::new(case, 10);
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("h_sill", 0), ("q_beam", 2), ("p_h2", 3), ("i_motor", 4)],
-                lets,
-            );
+            let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
             let cfg = EngineConfig { dt_s: 3.0, num_bdf_steps: 1, max_newton_iters: 5, newton_tol: 1e-8, state_fd_eps: 1e-6 };
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &cfg, &p, &theta).ok()?;
@@ -3135,33 +3180,35 @@ pub fn solve_and_project_by_id(id: &str, lets: &[(String, f64)]) -> Option<Strin
         }
         "solar_candle_ignition_v1" => {
             let sys = crate::candle_flame::SolarCandleIgnitionSystem;
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("d_lens", 0), ("f_lens", 1), ("i_solar", 3), ("wick_len", 4)],
-                lets,
-            );
+            let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "jwst_fastener_fixing_envelope_v1" => {
             let sys = crate::fixings::FastenerFixingSystem::new();
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("torque_nm", 0), ("screw_d", 1), ("screw_pitch", 2), ("eng_len", 3)],
-                lets,
-            );
-            let theta = sys.nominal_epistemic_vector();
+            let mut p = seed(sys.nominal_design_vector(), aliases, lets);
+            if let Some((_, boss_r)) = lets.iter().find(|(n, _)| n == "boss_r") {
+                if p.len() > 4 {
+                    p[4] = 2.0 * *boss_r;
+                }
+            }
+            let mut theta = sys.nominal_epistemic_vector();
+            if let Some((_, preload_n)) = lets.iter().find(|(n, _)| n == "preload_n") {
+                if let Some(mu_t) =
+                    crate::fixings::FastenerFixingSystem::infer_mu_thread_for_preload(&p, *preload_n)
+                {
+                    if !theta.is_empty() {
+                        theta[0] = mu_t;
+                    }
+                }
+            }
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)
         }
         "deadcat_4in_gemini_antenna_v1" => {
             let sys = crate::antenna::DeadCatGeminiAntennaSystem::new();
-            let p = seed(
-                sys.nominal_design_vector(),
-                &[("gemini_l900_mm", 1), ("gemini_l2400_mm", 2), ("gemini_skew_deg", 3), ("antenna_elev_mm", 4), ("tpu_pod_wall_mm", 5), ("match_series_nh", 6), ("match_shunt_pf", 7)],
-                lets,
-            );
+            let p = seed(sys.nominal_design_vector(), aliases, lets);
             let theta = sys.nominal_epistemic_vector();
             let a = MonolithicSystemEngine::solve_and_analyze(&sys, &EngineConfig::default(), &p, &theta).ok()?;
             sys.build_3d_fsm_from_state(&a.state, &p, &theta)

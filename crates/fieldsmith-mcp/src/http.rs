@@ -159,6 +159,7 @@ fn spawn_udp_discovery_responder(http_port: u16, ws_path: PathBuf) {
 /// Bind `cfg.bind_addr` and spawn a background accept loop. Returns the bound [`RunningServer`]
 /// (useful when binding to port `0` on Android or in tests).
 pub fn spawn_http_server(cfg: ServeConfig) -> std::io::Result<RunningServer> {
+    let _ = cached_local_gpu_json();
     let listener = TcpListener::bind(&cfg.bind_addr)?;
     let local_addr = listener.local_addr()?;
     spawn_udp_discovery_responder(local_addr.port(), cfg.workspace_path.clone());
@@ -186,6 +187,7 @@ pub fn spawn_http_server(cfg: ServeConfig) -> std::io::Result<RunningServer> {
 
 /// Run the HTTP server on the current thread (blocking).
 pub fn run_http_server_blocking(cfg: ServeConfig) -> std::io::Result<()> {
+    let _ = cached_local_gpu_json();
     let listener = TcpListener::bind(&cfg.bind_addr)?;
     let local_addr = listener.local_addr()?;
     let port = local_addr.port();
@@ -536,7 +538,7 @@ pub fn discover_peers(
     }
 
     let subnet_timeout_ms = timeout_ms.min(90);
-    let direct_timeout_ms = timeout_ms.clamp(40, 1000);
+    let direct_timeout_ms = timeout_ms.clamp(400, 1500);
     for chunk in unique.chunks(128) {
         let mut handles = Vec::with_capacity(chunk.len());
         for (host, port, via) in chunk.iter().cloned() {

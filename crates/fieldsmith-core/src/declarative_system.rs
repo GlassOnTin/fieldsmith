@@ -608,6 +608,9 @@ pub fn resolve_coupled_doc(doc: &Document) -> Result<Cow<'_, Document>, crate::S
         return Ok(Cow::Borrowed(doc));
     };
     let lets: Vec<(String, f64)> = doc.lets.iter().map(|l| (l.name.clone(), l.value)).collect();
+    if !fieldsmith_solve::coupled_system::coupled_pack_has_seed_lets(id, &lets) {
+        return Ok(Cow::Borrowed(doc));
+    }
     let fsm_3d = fieldsmith_solve::coupled_system::solve_and_project_by_id(id, &lets)
         .ok_or_else(|| crate::SetupError(format!("coupled system '{id}' solve/projection failed")))?;
     let projected = fsm::parse(&fsm_3d)

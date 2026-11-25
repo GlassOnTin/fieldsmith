@@ -2260,13 +2260,18 @@ mod tests {
             let raw = std::fs::read_to_string(&path).unwrap();
             let hdr = fsm::parse_literate_header(&raw)
                 .unwrap_or_else(|| panic!("{}: missing literate header", path.display()));
+            let doc = fsm::parse(&raw).unwrap();
+            let assert_count = if !doc.asserts.is_empty() {
+                doc.asserts.len()
+            } else {
+                hdr.asserts.len()
+            };
             assert!(
-                !hdr.asserts.is_empty(),
-                "{}: expected at least 1 @assert contract",
+                assert_count > 0,
+                "{}: expected at least 1 @assert or assert contract",
                 path.display()
             );
-            total_asserts += hdr.asserts.len();
-            let doc = fsm::parse(&raw).unwrap();
+            total_asserts += assert_count;
             let check_at = |dofs: usize| -> Result<bool, String> {
                 let res = Resolution::Dofs(dofs);
                 let (_, _, rep) =
@@ -2321,13 +2326,18 @@ mod tests {
             let raw = std::fs::read_to_string(&path).unwrap();
             let hdr = fsm::parse_literate_header(&raw)
                 .unwrap_or_else(|| panic!("{}: missing literate header", path.display()));
+            let doc = fsm::parse(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let assert_count = if !doc.asserts.is_empty() {
+                doc.asserts.len()
+            } else {
+                hdr.asserts.len()
+            };
             assert!(
-                !hdr.asserts.is_empty(),
-                "{}: expected at least 1 @assert contract",
+                assert_count > 0,
+                "{}: expected at least 1 @assert or assert contract",
                 path.display()
             );
-            total_asserts += hdr.asserts.len();
-            let doc = fsm::parse(&raw).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            total_asserts += assert_count;
             assert!(
                 raw.lines()
                     .any(|l| l.trim() == "solve" || l.trim().starts_with("solve ")),
