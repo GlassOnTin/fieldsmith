@@ -53,6 +53,11 @@ use fieldsmith_solve::coupled_system::{
 };
 use fieldsmith_solve::fixings::FastenerFixingSystem;
 use fieldsmith_solve::float_bath::{CffCase, FloatBathCoaterDesignSystem};
+use fieldsmith_solve::rf::{
+    analyze_rf_antenna, anchor_touchstone_to_antenna, design_impedance_match, format_touchstone,
+    gamma_from_z, parse_touchstone, s11_db_from_gamma, vswr_from_gamma, z_from_gamma,
+    RfAntennaSpec, RfMatchSpec, RfMatchTopology, TouchstoneFormat, TouchstonePoint, C64,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -525,6 +530,10 @@ impl Server {
             "optimise_coupled_system" => self.optimise_coupled_system(args),
             "solve_drone_antenna" => self.solve_drone_antenna(args),
             "optimise_drone_antenna" => self.optimise_drone_antenna(args),
+            "solve_rf_antenna" => self.solve_rf_antenna(args),
+            "match_rf_impedance" => self.match_rf_impedance(args),
+            "import_touchstone" => self.import_touchstone(args),
+            "export_touchstone" => self.export_touchstone(args),
             "solve_machine_twin" => self.solve_machine_twin(args),
             "discover_compute_peers" => self.discover_compute_peers(args),
             "connect_compute_peer" => self.connect_compute_peer(args),
@@ -3637,6 +3646,292 @@ impl Server {
         }))
     }
 
+    /// Solve a general-purpose RF antenna across arbitrary frequency bands (HF/VHF/UHF/ISM/microwave)
+    /// and topologies (`dipole`, `monopole`, `patch`, `helical`, `inverted_f`) with optional
+    /// conductive enclosure, ground-plane, and radome detuning plus inline matching network.
+    fn solve_rf_antenna(&mut self, args: Value) -> Result<Value, String> {
+        let include_touchstone = flag(&args, "include_touchstone");
+        let auto_match = flag(&args, "auto_match");
+        let mut raw = args.get("spec").cloned().unwrap_or(args);
+        if let Some(obj) = raw.as_object_mut() {
+            obj.remove("include_touchstone");
+            obj.remove("auto_match");
+        }
+        let spec: RfAntennaSpec =
+            serde_json::from_value(raw).map_err(|e| format!("solve_rf_antenna: {e}"))?;
+        let report = analyze_rf_antenna(&spec)?;
+        let mut out = json!({ "report": report });
+        if include_touchstone {
+            let pts: Vec<TouchstonePoint> = report
+                .sweep
+                .iter()
+                .map(|p| TouchstonePoint {
+                    freq_mhz: p.freq_mhz,
+                    s11: [p.gamma_re, p.gamma_im],
+                    s21: None,
+                    s12: None,
+                    s22: None,
+                    s11_db: p.s11_db,
+                    vswr: p.vswr,
+                    z_in_ohm: [p.z_re_ohm, p.z_im_ohm],
+                    s21_db: None,
+                    rollett_k: None,
+                })
+                .collect();
+            let s1p = format_touchstone(
+                &pts,
+                1,
+                report.z0_ohm,
+                TouchstoneFormat::Db,
+                Some(&format!(
+                    "Fieldsmith RF {} antenna @ {:.3} MHz",
+                    report.topology, report.freq_center_mhz
+                )),
+            )?;
+            out["touchstone_s1p"] = json!(s1p);
+        }
+        if auto_match {
+            let m = design_impedance_match(&RfMatchSpec {
+                freq_mhz: spec.freq_center_mhz,
+                z_load_ohm: report.z_at_center_ohm,
+                z_source_ohm: Some([report.z0_ohm, 0.0]),
+                topology: RfMatchTopology::Auto,
+                q_target: None,
+                q_inductor: Some(60.0),
+                q_capacitor: Some(400.0),
+                tolerance_pct: Some(5.0),
+            })?;
+            let mut matched_spec = spec.clone();
+            matched_spec.match_network = m.recommended.elements.clone();
+            let matched_report = analyze_rf_antenna(&matched_spec)?;
+            out["auto_match"] = json!({
+                "match_network": m,
+                "matched_report": matched_report,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Synthesize exact closed-form L, Pi, and/or T RF impedance matching networks from arbitrary
+    /// complex load `z_load_ohm` to `z_source_ohm` at `freq_mhz` with finite-Q insertion loss,
+    /// E24 component snapping, and worst-case tolerance corner sensitivity.
+    fn match_rf_impedance(&mut self, args: Value) -> Result<Value, String> {
+        let mut raw = args.get("spec").cloned().unwrap_or(args);
+        if let Some(obj) = raw.as_object_mut() {
+            if !obj.contains_key("z_load_ohm") {
+                if let Some(rl) = obj.get("r_load_ohm").and_then(Value::as_f64) {
+                    let xl = obj.get("x_load_ohm").and_then(Value::as_f64).unwrap_or(0.0);
+                    obj.insert("z_load_ohm".into(), json!([rl, xl]));
+                }
+            }
+            if !obj.contains_key("z_source_ohm") {
+                if let Some(rs) = obj.get("r_source_ohm").and_then(Value::as_f64) {
+                    let xs = obj
+                        .get("x_source_ohm")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0);
+                    obj.insert("z_source_ohm".into(), json!([rs, xs]));
+                }
+            }
+        }
+        let spec: RfMatchSpec =
+            serde_json::from_value(raw).map_err(|e| format!("match_rf_impedance: {e}"))?;
+        let report = design_impedance_match(&spec)?;
+        serde_json::to_value(report).map_err(|e| e.to_string())
+    }
+
+    /// Import a Touchstone v1.1 `.s1p` or `.s2p` VNA file (from inline `content` or local file `path`),
+    /// compute complex `Z_in(f)`, `VSWR`, return/insertion loss, `-10 dB` bandwidth, and 2-port
+    /// Rollett stability `K`, and optionally anchor/compare against an [`RfAntennaSpec`].
+    fn import_touchstone(&mut self, args: Value) -> Result<Value, String> {
+        let content_inline = args.get("content").and_then(Value::as_str);
+        let file_path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let text = if let Some(p) = file_path {
+            std::fs::read_to_string(p)
+                .map_err(|e| format!("import_touchstone: failed to read {p}: {e}"))?
+        } else if let Some(c) = content_inline {
+            c.to_string()
+        } else {
+            return Err("import_touchstone: pass either `content` or `path`".into());
+        };
+        let ports_hint = args
+            .get("ports")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize)
+            .or_else(|| {
+                file_path.and_then(|p| {
+                    let low = p.to_ascii_lowercase();
+                    if low.ends_with(".s2p") {
+                        Some(2)
+                    } else if low.ends_with(".s1p") {
+                        Some(1)
+                    } else {
+                        None
+                    }
+                })
+            });
+        let dataset = parse_touchstone(&text, ports_hint)?;
+        let anchor = if let Some(ant_val) = args.get("anchor_antenna") {
+            if ant_val.is_null() {
+                Value::Null
+            } else {
+                let ant_spec: RfAntennaSpec = serde_json::from_value(ant_val.clone())
+                    .map_err(|e| format!("import_touchstone: anchor_antenna: {e}"))?;
+                serde_json::to_value(anchor_touchstone_to_antenna(&dataset, &ant_spec)?)
+                    .map_err(|e| e.to_string())?
+            }
+        } else {
+            Value::Null
+        };
+        Ok(json!({
+            "path": file_path,
+            "dataset": dataset,
+            "anchor_comparison": anchor,
+        }))
+    }
+
+    /// Export 1-port (`.s1p`) or 2-port (`.s2p`) Touchstone v1.1 ASCII text from explicit `points`,
+    /// an inline `antenna` spec, or a `solve_rf_antenna` sweep, optionally writing directly to `path`.
+    fn export_touchstone(&mut self, args: Value) -> Result<Value, String> {
+        let fmt = match args
+            .get("format")
+            .and_then(Value::as_str)
+            .unwrap_or("DB")
+            .trim()
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "DB" => TouchstoneFormat::Db,
+            "MA" => TouchstoneFormat::Ma,
+            "RI" => TouchstoneFormat::Ri,
+            other => {
+                return Err(format!(
+                    "export_touchstone: invalid format {other:?} (expected DB|MA|RI)"
+                ))
+            }
+        };
+        let comment = args.get("comment").and_then(Value::as_str);
+        let (points, ports, z0) = if let Some(ant_val) = args.get("antenna") {
+            let spec: RfAntennaSpec = serde_json::from_value(ant_val.clone())
+                .map_err(|e| format!("export_touchstone: antenna: {e}"))?;
+            let rep = analyze_rf_antenna(&spec)?;
+            let pts: Vec<TouchstonePoint> = rep
+                .sweep
+                .into_iter()
+                .map(|p| TouchstonePoint {
+                    freq_mhz: p.freq_mhz,
+                    s11: [p.gamma_re, p.gamma_im],
+                    s21: None,
+                    s12: None,
+                    s22: None,
+                    s11_db: p.s11_db,
+                    vswr: p.vswr,
+                    z_in_ohm: [p.z_re_ohm, p.z_im_ohm],
+                    s21_db: None,
+                    rollett_k: None,
+                })
+                .collect();
+            (pts, 1usize, rep.z0_ohm)
+        } else if let Some(pts_arr) = args.get("points").and_then(Value::as_array) {
+            let z0 = args.get("z0_ohm").and_then(Value::as_f64).unwrap_or(50.0);
+            let mut has_s21 = false;
+            let mut pts = Vec::with_capacity(pts_arr.len());
+            for item in pts_arr {
+                let f = item
+                    .get("freq_mhz")
+                    .and_then(Value::as_f64)
+                    .ok_or("export_touchstone: each point needs freq_mhz")?;
+                let s11 = if let Some(arr) = item.get("s11").and_then(Value::as_array) {
+                    C64::new(
+                        arr.first().and_then(Value::as_f64).unwrap_or(0.0),
+                        arr.get(1).and_then(Value::as_f64).unwrap_or(0.0),
+                    )
+                } else if let (Some(gr), Some(gi)) = (
+                    item.get("gamma_re").and_then(Value::as_f64),
+                    item.get("gamma_im").and_then(Value::as_f64),
+                ) {
+                    C64::new(gr, gi)
+                } else if let (Some(zr), Some(zi)) = (
+                    item.get("z_re_ohm").and_then(Value::as_f64),
+                    item.get("z_im_ohm").and_then(Value::as_f64),
+                ) {
+                    gamma_from_z(C64::new(zr, zi), z0)
+                } else {
+                    return Err(
+                        "export_touchstone: each point needs s11:[re,im], gamma_re/gamma_im, or z_re_ohm/z_im_ohm"
+                            .into(),
+                    );
+                };
+                let parse_opt_c = |key: &str| -> Option<[f64; 2]> {
+                    let arr = item.get(key)?.as_array()?;
+                    Some([arr.first()?.as_f64()?, arr.get(1)?.as_f64()?])
+                };
+                let s21 = parse_opt_c("s21");
+                if s21.is_some() {
+                    has_s21 = true;
+                }
+                let s12 = parse_opt_c("s12");
+                let s22 = parse_opt_c("s22");
+                let zin = z_from_gamma(s11, z0);
+                pts.push(TouchstonePoint {
+                    freq_mhz: f,
+                    s11: [s11.re, s11.im],
+                    s21,
+                    s12,
+                    s22,
+                    s11_db: s11_db_from_gamma(s11),
+                    vswr: vswr_from_gamma(s11),
+                    z_in_ohm: [zin.re, zin.im],
+                    s21_db: s21.map(|v| s11_db_from_gamma(C64::new(v[0], v[1]))),
+                    rollett_k: None,
+                });
+            }
+            let ports = args
+                .get("ports")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(if has_s21 { 2 } else { 1 });
+            (pts, ports, z0)
+        } else {
+            return Err("export_touchstone: supply either `points` or `antenna`".into());
+        };
+
+        let text = format_touchstone(&points, ports, z0, fmt, comment)?;
+        let saved_path = if let Some(p) = args
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let pb = PathBuf::from(p);
+            if let Some(parent) = pb.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!("export_touchstone: mkdir {}: {e}", parent.display())
+                    })?;
+                }
+            }
+            std::fs::write(&pb, text.as_bytes())
+                .map_err(|e| format!("export_touchstone: write {}: {e}", pb.display()))?;
+            Some(pb.display().to_string())
+        } else {
+            None
+        };
+        Ok(json!({
+            "ports": ports,
+            "z0_ohm": z0,
+            "format": fmt.as_str(),
+            "points": points.len(),
+            "bytes": text.len(),
+            "path": saved_path,
+            "content": text,
+        }))
+    }
+
     /// Solve the CNC Machine Twin: any user-supplied or preset machine plant + tool + cutting
     /// params + toolpath → position-dependent compliance maps (X/Y/Z), estimated modes, swept
     /// radial engagement / chatter risk, per-point deflection field, pre-compensated G-code,
@@ -4632,6 +4927,10 @@ const TOOLS_JSON: &str = r#"[
  {"name":"optimise_coupled_system","description":"Take `steps` (default 1) Sparse Adjoint `-dΦ/dp` design optimisation steps on a CoupledEngineeringSystem (including user-authored declarative `.fsm` `system` blocks) and project updated parameters and `lerp(...)` BCs onto the 3D `.fsm` session document.","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"steps":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
  {"name":"solve_drone_antenna","description":"Solve the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz` ELRS) Antenna VNA frequency sweep (`S11`, `S21`, `VSWR`, 50 Ω Smith Chart `Gamma(f)`, radiation efficiency `eta_rad`, CFRP eddy-current loss) and 3D radiation lobes (`G(theta, phi)`), and sync the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["optimised_default","unoptimised_tucked"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"pod_eps_r":{"type":"number"},"pod_loss_tan":{"type":"number"},"cfrp_conductivity_s_per_m":{"type":"number"},"match_series_nh":{"type":"number"},"match_shunt_pf":{"type":"number"},"sync_cad":{"type":"boolean"}}}},
  {"name":"optimise_drone_antenna","description":"Optimise the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz`) Antenna geometry (`cfrp_standoff_mm`, `elevation_above_plate_mm`, `low_band_arm_length_mm`, `high_band_arm_length_mm`, `diversity_skew_deg`, `dielectric_pod_wall_mm`) and L-network impedance match (`match_series_nh`, `match_shunt_pf`), returning initial vs. optimised VNA/Smith/Lobe reports and syncing the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["unoptimised_tucked","optimised_default"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"iterations":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
+ {"name":"solve_rf_antenna","description":"General-purpose RF antenna solver across arbitrary frequency bands (HF/VHF/UHF/ISM/microwave) and canonical topologies (`dipole`, `monopole`, `patch`, `helical`, `inverted_f`) with optional finite ground plane, conductive enclosure/CFRP eddy-current detuning, dielectric radome loading, inline lumped matching network, `auto_match: true`, and optional `.s1p` Touchstone export (`include_touchstone: true`).","inputSchema":{"type":"object","required":["freq_center_mhz"],"properties":{"topology":{"type":"string","enum":["dipole","monopole","patch","helical","inverted_f"]},"freq_center_mhz":{"type":"number"},"freq_start_mhz":{"type":"number"},"freq_stop_mhz":{"type":"number"},"points":{"type":"integer"},"z0_ohm":{"type":"number"},"length_mm":{"type":"number"},"width_mm":{"type":"number"},"wire_radius_mm":{"type":"number"},"conductor_sigma_s_per_m":{"type":"number"},"ground_plane_radius_mm":{"type":"number"},"substrate_eps_r":{"type":"number"},"substrate_h_mm":{"type":"number"},"substrate_tan_d":{"type":"number"},"feed_inset_mm":{"type":"number"},"helix_diameter_mm":{"type":"number"},"helix_turns":{"type":"number"},"helix_pitch_mm":{"type":"number"},"ifa_height_mm":{"type":"number"},"ifa_tap_mm":{"type":"number"},"environment":{"type":"object","properties":{"enclosure_standoff_mm":{"type":"number"},"enclosure_conductivity_s_per_m":{"type":"number"},"radome_thickness_mm":{"type":"number"},"radome_eps_r":{"type":"number"},"radome_tan_d":{"type":"number"}}},"match_network":{"type":"array","items":{"type":"object"}},"include_touchstone":{"type":"boolean"},"auto_match":{"type":"boolean"}}}},
+ {"name":"match_rf_impedance","description":"Synthesize closed-form L, Pi, and/or T impedance-matching networks from arbitrary complex load impedance `z_load_ohm: [R_L, X_L]` (or `r_load_ohm` + `x_load_ohm`) to `z_source_ohm` (default `[50, 0]`) at `freq_mhz`. Reports ideal and finite-Q (`q_inductor`, `q_capacitor`) `S11`, `VSWR`, insertion loss, efficiency, E24 snapped values, `-10 dB` bandwidth, and worst-case `±tolerance_pct` component corner sensitivity.","inputSchema":{"type":"object","required":["freq_mhz"],"properties":{"freq_mhz":{"type":"number"},"z_load_ohm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"r_load_ohm":{"type":"number"},"x_load_ohm":{"type":"number"},"z_source_ohm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"r_source_ohm":{"type":"number"},"x_source_ohm":{"type":"number"},"topology":{"type":"string","enum":["auto","l","pi","t"]},"q_target":{"type":"number"},"q_inductor":{"type":"number"},"q_capacitor":{"type":"number"},"tolerance_pct":{"type":"number"}}}},
+ {"name":"import_touchstone","description":"Parse Touchstone v1.1 `.s1p` (1-port) or `.s2p` (2-port) VNA measurements from inline `content` or local file `path` (`Hz|kHz|MHz|GHz`, `RI|MA|DB`), computing complex `Z_in(f)`, `VSWR`, return/insertion loss, `-10 dB` bandwidth, 2-port Rollett stability factor `K`, and optional VNA anchoring against `anchor_antenna`.","inputSchema":{"type":"object","properties":{"content":{"type":"string"},"path":{"type":"string"},"ports":{"type":"integer","enum":[1,2]},"anchor_antenna":{"type":"object"}}}},
+ {"name":"export_touchstone","description":"Format and optionally save (`path`) canonical Touchstone v1.1 `.s1p` or `.s2p` files (`DB|MA|RI`) from explicit S-parameter/impedance `points` or directly from an `antenna` specification.","inputSchema":{"type":"object","properties":{"points":{"type":"array","items":{"type":"object"}},"antenna":{"type":"object"},"ports":{"type":"integer","enum":[1,2]},"z0_ohm":{"type":"number"},"format":{"type":"string","enum":["DB","MA","RI"]},"comment":{"type":"string"},"path":{"type":"string"}}}},
  {"name":"solve_machine_twin","description":"Solve the CNC Machine Twin for ANY user-defined or preset 3-axis CNC machine (`plant` structural beams/rails/screws/spindle, `tool`, `cutting` + `workpiece_material` shorthand, optional `thermal` drift, and `gcode` toolpath): computes position-dependent X/Y/Z compliance maps, structural natural frequencies/modes, 2D swept radial engagement & slot-ramp chatter utilization, climb/conventional spindle-nod classification, per-point tool deflection, pre-compensated G-code, and residual stats. Supports partial JSON overrides on `plant`, `tool`, `cutting`, and `thermal`.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["duet_home_made","duet_home_made_calibrated","duet_6061_surfacing","duet_6061_finish","generic_3axis_mill","desktop_router"]},"workpiece_material":{"type":"string","enum":["al6061","al7075","steel","ss316l","ti64","brass","g10","cfrp","delrin","hardwood"]},"plant":{"type":"object","description":"Full or partial MachinePlant JSON override","properties":{"name":{"type":"string"},"envelope_mm":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"bed_plate_mm":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},"gantry":{"type":"object"},"rails":{"type":"object"},"screws":{"type":"object"},"spindle":{"type":"object"}}},"tool":{"type":"object","description":"Full or partial ToolModel JSON override","properties":{"diameter_mm":{"type":"number"},"stickout_mm":{"type":"number"},"e_mpa":{"type":"number"},"flutes":{"type":"integer"}}},"cutting":{"type":"object","description":"Full or partial Cutting JSON override","properties":{"kc_mpa":{"type":"number"},"ap_mm":{"type":"number"},"fz_mm":{"type":"number"},"plunge_ap_mm":{"type":"number"},"plunge_fz_mm":{"type":"number"},"rpm":{"type":"number"}}},"thermal":{"type":"object","description":"Full or partial ThermalState JSON override","properties":{"spindle_c":{"type":"number"},"gantry_c":{"type":"number"},"bed_c":{"type":"number"},"screw_c":{"type":"number"},"reference_c":{"type":"number"}}},"gcode":{"type":"string","description":"Inline toolpath G-code text"},"preset_toolpath":{"type":"string","enum":["exokey-clamp","duet-6061-surfacing","duet-6061-finish"]},"model_error_frac":{"type":"number"},"map_n":{"type":"integer"}}}},
 {"name":"discover_compute_peers","description":"Discover Fieldsmith compute servers (`fieldsmith-mcp --serve`) on the local subnet, loopback, or Tailscale/WireGuard interfaces via UDP broadcast (`:18790`) and parallel `/api/health` probes. Returns discovered peers sorted by highest thread count and lowest latency.","inputSchema":{"type":"object","properties":{"ports":{"type":"array","items":{"type":"integer"}},"timeout_ms":{"type":"integer"},"extra_hosts":{"type":"array","items":{"type":"string"}},"include_subnet_sweep":{"type":"boolean"}}}},
  {"name":"connect_compute_peer","description":"Connect this Fieldsmith instance to an external Fieldsmith compute server (e.g. a workstation running `fieldsmith-mcp --serve 0.0.0.0:8080`) by URL or `\"auto\"` (highest thread count peer), syncing the current `.fsm` workspace and offloading `solve` calls.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"extra_hosts":{"type":"array","items":{"type":"string"}}}}},

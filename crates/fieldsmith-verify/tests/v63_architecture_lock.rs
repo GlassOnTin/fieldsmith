@@ -176,7 +176,7 @@ fn v63_architecture_lock() {
     );
     report.check(Check::absolute(
         "Advertised MCP tools in TOOLS_JSON",
-        59.0,
+        63.0,
         tool_count as f64,
         "tools",
         0.0,

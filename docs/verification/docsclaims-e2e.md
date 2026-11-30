@@ -21,13 +21,13 @@ or `| **fail** |` check row.
 | every relative link in docs/README.md resolves | pass | 194 links, 0 dead
 | every "Verified by" V# is linked in its own row | pass | 34 claiming rows, 0 mismatched
 | every "Verified by" V# has a shipped report | pass | 0 unshipped
-| every shipped V# report has a live emitter | pass | 83 reports, 0 without an emitter
-| every v<n> verification test ships its V<n> report | pass | 65 test files, 0 without a report
+| every shipped V# report has a live emitter | pass | 84 reports, 0 without an emitter
+| every v<n> verification test ships its V<n> report | pass | 66 test files, 0 without a report
 | every V# cited in README.md / VISION.md has a shipped report | pass | 0 unshipped citations
 | every scripts/ path cited in README.md / VISION.md exists | pass | 3 citations, 0 dead
 | every V1–V<n> suite-range claim matches the shipped suite | pass | 6 range claims, 0 stale
-| shipped V# reports contain no Result: FAIL or | **fail** | rows | pass | 83 reports (4 grandfathered pre-V57: V27, V52, V54, V56), 0 failing
-| docs-claim scan completed | pass | 83 shipped reports (max V83), 128 emitter sources, 34 claiming rows
+| shipped V# reports contain no Result: FAIL or | **fail** | rows | pass | 84 reports (4 grandfathered pre-V57: V27, V52, V54, V56), 0 failing
+| docs-claim scan completed | pass | 84 shipped reports (max V84), 129 emitter sources, 34 claiming rows
 
 ## Limits
 

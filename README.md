@@ -162,7 +162,7 @@ By what you want to do:
 
 The full build, including the verification suite:
 
-    cargo test -p fieldsmith-verify           # verification cases (V1–V83; V24/V25/V41 in scripts/)
+    cargo test -p fieldsmith-verify           # verification cases (V1–V84; V24/V25/V41 in scripts/)
     npm --prefix web install                  # once (if not done in Run the web app)
     bash scripts/build-wasm.sh                # build the WebAssembly analysis
     npm --prefix web -- run build             # production build into web/dist

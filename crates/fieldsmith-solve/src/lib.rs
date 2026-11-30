@@ -30,6 +30,7 @@ pub mod modal;
 pub mod ortho;
 pub mod p2;
 pub mod pcg;
+pub mod rf;
 pub mod sph_surface_tension;
 pub mod stress;
 pub mod thermal;

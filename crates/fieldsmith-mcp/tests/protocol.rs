@@ -167,6 +167,10 @@ fn tools_list_is_an_array_of_the_ten_tools() {
             "optimise_coupled_system",
             "solve_drone_antenna",
             "optimise_drone_antenna",
+            "solve_rf_antenna",
+            "match_rf_impedance",
+            "import_touchstone",
+            "export_touchstone",
             "solve_machine_twin",
             "discover_compute_peers",
             "connect_compute_peer",
@@ -1798,4 +1802,105 @@ fn phase2_catalog_hertz_declarative_system_and_general_machine_twin_over_mcp() {
         mt["stats"]["improvement_pct"].as_f64().unwrap() > 50.0,
         "{mt}"
     );
+}
+
+#[test]
+fn phase3_general_rf_antenna_matching_and_touchstone_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+
+    let tmp_dir = std::env::temp_dir().join(format!("fieldsmith-rf-proto-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    // 1. 137.5 MHz VHF monopole whip (esp138d-re class) with enclosure detuning + auto_match + Touchstone
+    let vhf = c.tool_ok(
+        140,
+        "solve_rf_antenna",
+        json!({
+            "topology": "monopole",
+            "freq_center_mhz": 137.5,
+            "ground_plane_radius_mm": 220.0,
+            "environment": { "enclosure_standoff_mm": 40.0, "enclosure_conductivity_s_per_m": 2.5e7 },
+            "include_touchstone": true,
+            "auto_match": true
+        }),
+    );
+    assert_eq!(vhf["report"]["topology"], "monopole", "{vhf}");
+    assert!(
+        vhf["touchstone_s1p"]
+            .as_str()
+            .unwrap()
+            .contains("# MHZ S DB R"),
+        "{vhf}"
+    );
+    let matched_s11 = vhf["auto_match"]["matched_report"]["s11_at_center_db"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        matched_s11 < -15.0,
+        "expected matched S11 < -15 dB, got {matched_s11}"
+    );
+
+    // 2. 915 MHz LR2021-ELRS / ISM Pi-network match of complex capacitive antenna load
+    let matched = c.tool_ok(
+        141,
+        "match_rf_impedance",
+        json!({
+            "freq_mhz": 915.0,
+            "z_load_ohm": [22.0, -35.0],
+            "z_source_ohm": [50.0, 0.0],
+            "topology": "pi",
+            "q_target": 3.0,
+            "q_inductor": 65.0,
+            "q_capacitor": 400.0,
+            "tolerance_pct": 5.0
+        }),
+    );
+    assert_eq!(matched["recommended"]["topology"], "Pi");
+    assert!(
+        matched["recommended"]["s11_ideal_db"].as_f64().unwrap() < -40.0,
+        "{matched}"
+    );
+    assert!(
+        matched["recommended"]["s11_lossy_db"].as_f64().unwrap() < -18.0,
+        "{matched}"
+    );
+
+    // 3. Export Touchstone .s1p to disk for a 2.44 GHz FR-4 microstrip patch and re-import with VNA anchoring
+    let s1p_path = tmp_dir.join("patch-2440.s1p");
+    let patch_spec = json!({
+        "topology": "patch",
+        "freq_center_mhz": 2440.0,
+        "substrate_eps_r": 4.4,
+        "substrate_h_mm": 1.6,
+        "substrate_tan_d": 0.02
+    });
+    let exp = c.tool_ok(
+        142,
+        "export_touchstone",
+        json!({
+            "antenna": patch_spec,
+            "format": "DB",
+            "path": s1p_path.display().to_string()
+        }),
+    );
+    assert_eq!(exp["ports"], 1);
+    assert!(s1p_path.exists());
+
+    let imp = c.tool_ok(
+        143,
+        "import_touchstone",
+        json!({
+            "path": s1p_path.display().to_string(),
+            "anchor_antenna": patch_spec
+        }),
+    );
+    assert_eq!(imp["dataset"]["ports"], 1);
+    assert!(
+        imp["anchor_comparison"]["rms_s11_err_db"].as_f64().unwrap() < 0.01,
+        "{imp}"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
