@@ -237,6 +237,8 @@ pub fn library() -> Vec<Material> {
           "EOS AlSi10Mg data sheet class values: Rp0.2 ≈ 230–260 MPa (lower bound used), E ≈ 70 GPa, density 2.67 g/cm³. CTE 20 ×10⁻⁶/°C (25–100 °C, ASTM E228), k = 150 W/(m·K), cp = 900 J/(kg·K)."),
         m("al7075", "Aluminium 7075-T6 Aerospace Alloy", 71700.0, 0.33, 503.0, 2.81, 0.4, Some(23.4e-6), Some(155.0), Some(960.0),
           "AMS-QQ-A-250/12 Aluminium 7075-T6 wrought plate/bar: E = 71.7 GPa, ν = 0.33, Rp0.2 = 503 MPa, ρ = 2.81 g/cm³, CTE = 23.4 ×10⁻⁶/°C, k = 155 W/(m·K), cp = 960 J/(kg·K)."),
+        m("al6061_t6", "Aluminium 6061-T6 General Structural Alloy", 68900.0, 0.33, 276.0, 2.70, 0.5, Some(23.6e-6), Some(167.0), Some(896.0),
+          "ASM / MMPDS Aluminium 6061-T6 wrought plate/bar: E = 68.9 GPa, ν = 0.33, Rp0.2 = 276 MPa, ρ = 2.70 g/cm³, CTE = 23.6 ×10⁻⁶/°C, k = 167 W/(m·K), cp = 896 J/(kg·K)."),
         al5754,
         m("ti64", "Ti-6Al-4V (LPBF)", 110000.0, 0.34, 960.0, 4.41, 0.4, Some(9.0e-6), Some(6.7), Some(526.0),
           "EOS Ti64 data sheet: E 110 ± 7 GPa, Rp0.2 1030 ± 70 MPa (mean − 1σ used), density 4.41 g/cm³. CTE 9.0 ×10⁻⁶/°C (25–100 °C, ASTM E228), k = 6.7 W/(m·K), cp = 526 J/(kg·K)."),

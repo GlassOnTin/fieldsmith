@@ -28,15 +28,18 @@ use fieldsmith_core::declarative_system::DeclarativeCoupledSystem;
 use fieldsmith_core::fsmz;
 use fieldsmith_doc::clinching::ClinchingApplyRequest;
 use fieldsmith_doc::command::{apply_doc_command, DocCommand};
-use fieldsmith_doc::fixings::{FixingInsertRequest, FixingReconfigureSpec};
+use fieldsmith_doc::fixings::{
+    extended_fixing_materials, fixing_sizes, FixingInsertRequest, FixingKind, FixingReconfigureSpec,
+};
 use fieldsmith_doc::sketch::{
     preset_sketch_template, solve_sketch as solve_sketch_doc, ParametricSketch,
     SketchFeatureRequest,
 };
+use fieldsmith_doc::system::DeclarativeSystem;
 use fieldsmith_doc::{
-    canonical_color, fsm, materials, Document, Family, FillMode, HxArrangement, HxFluid, HxSpec,
-    LoadKind, MaterialRole, Node, NodeKind, ObserveSpec, Op, PlasticityLaw, ProfileVertex,
-    Selector, Transform, UncertaintySpec,
+    canonical_color, fsm, materials, Document, Family, FillMode, HertzContact, HxArrangement,
+    HxFluid, HxSpec, LoadKind, MaterialRole, Node, NodeKind, ObserveSpec, Op, PlasticityLaw,
+    ProfileVertex, Selector, Transform, UncertaintySpec,
 };
 use fieldsmith_solve::antenna::{
     analyze_drone_antenna, build_deadcat_drone_fsm, optimise_drone_antenna,
@@ -465,6 +468,7 @@ impl Server {
             self.load_workspace_if_present();
         }
         let cal_apply = args.get("apply").and_then(Value::as_bool).unwrap_or(true);
+        let hertz_persist = flag(&args, "persist_to_doc");
         let res = match name {
             "open" | "load_fsm" => self.open(args),
             "save" => self.save(args),
@@ -491,7 +495,11 @@ impl Server {
             "add_convection" => self.add_convection(args),
             "add_heatflux" => self.add_heatflux(args),
             "set_material" => self.set_material(args),
+            "list_materials" => self.list_materials(args),
+            "list_fixing_catalog" => self.list_fixing_catalog(args),
+            "evaluate_hertz_contact" => self.evaluate_hertz_contact(args),
             "upsert_custom_material" => self.upsert_custom_material(args),
+            "upsert_system_block" => self.upsert_system_block(args),
             "set_let" | "set_param" => self.set_let(args),
             "set_fill" => self.set_fill(args),
             "set_hx" => self.set_hx(args),
@@ -548,6 +556,7 @@ impl Server {
                     | "add_heatflux"
                     | "set_material"
                     | "upsert_custom_material"
+                    | "upsert_system_block"
                     | "set_let"
                     | "set_param"
                     | "set_fill"
@@ -570,7 +579,8 @@ impl Server {
                     | "optimise_drone_antenna"
                     | "connect_compute_peer"
                     | "disconnect_compute_peer"
-            ) || (name == "calibrate" && cal_apply);
+            ) || (name == "calibrate" && cal_apply)
+                || (name == "evaluate_hertz_contact" && hertz_persist);
             if is_mutating {
                 self.save_workspace_after_tool(name, &format!("Executed MCP tool `{name}`"));
             }
@@ -1180,6 +1190,612 @@ impl Server {
         } else {
             Ok(json!({"material": material, "problems": out.problems}))
         }
+    }
+
+    /// List built-in engineering materials, extended fastener/aerospace materials, and any
+    /// `custommaterial` entries in the active session document, with optional `query`/`role` filters.
+    fn list_materials(&mut self, args: Value) -> Result<Value, String> {
+        let query = args
+            .get("query")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let role_filter = args
+            .get("role")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let include_extended = args
+            .get("include_extended")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+
+        let mut rows: Vec<Value> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        let push_mat = |rows: &mut Vec<Value>,
+                        seen: &mut std::collections::HashSet<String>,
+                        m: &materials::Material,
+                        catalog: &str| {
+            if !seen.insert(m.id.clone()) {
+                return;
+            }
+            if let Some(ref rf) = role_filter {
+                let role_str = match m.role {
+                    MaterialRole::Structural => "structural",
+                    MaterialRole::Fluid => "fluid",
+                };
+                if role_str != rf {
+                    return;
+                }
+            }
+            if let Some(ref q) = query {
+                let hay = format!("{} {} {}", m.id, m.name, m.source).to_ascii_lowercase();
+                if !hay.contains(q) {
+                    return;
+                }
+            }
+            let mut v = serde_json::to_value(m).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("catalog".to_string(), json!(catalog));
+            }
+            rows.push(v);
+        };
+
+        if let Some(ref d) = self.doc {
+            for m in &d.custom_materials {
+                push_mat(&mut rows, &mut seen, m, "document_custom");
+            }
+        }
+        for m in materials::library() {
+            push_mat(&mut rows, &mut seen, &m, "builtin");
+        }
+        if include_extended {
+            for m in extended_fixing_materials() {
+                push_mat(&mut rows, &mut seen, &m, "extended_fixing");
+            }
+        }
+        Ok(json!({
+            "count": rows.len(),
+            "materials": rows,
+        }))
+    }
+
+    /// List built-in fastener, washer, nut, and snap-fit catalog families, standard metric sizes
+    /// (`M2.5`–`M8`), placement modes, nut types, and fastener hardware materials.
+    fn list_fixing_catalog(&mut self, args: Value) -> Result<Value, String> {
+        let size_filter = args
+            .get("size")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty());
+        let kind_filter = args
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+
+        let kinds: Vec<Value> = FixingKind::ALL
+            .iter()
+            .filter(|k| {
+                kind_filter.as_ref().is_none_or(|f| {
+                    k.id().contains(f) || k.label().to_ascii_lowercase().contains(f)
+                })
+            })
+            .map(|k| {
+                json!({
+                    "id": k.id(),
+                    "label": k.label(),
+                    "is_bolt_or_screw": k.is_bolt_or_screw(),
+                })
+            })
+            .collect();
+
+        let sizes: Vec<Value> = fixing_sizes()
+            .into_iter()
+            .filter(|s| {
+                size_filter
+                    .as_ref()
+                    .is_none_or(|f| s.name.to_ascii_uppercase() == *f)
+            })
+            .map(|s| serde_json::to_value(s).unwrap_or_else(|_| json!({})))
+            .collect();
+
+        let fastener_materials: Vec<Value> = extended_fixing_materials()
+            .into_iter()
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "e_mpa": m.e,
+                    "nu": m.nu,
+                    "yield_mpa": m.yield_strength,
+                    "density_g_cm3": m.density,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "kinds": kinds,
+            "sizes": sizes,
+            "placement_modes": ["edge", "center", "flange_4_corners", "bolt_circle", "sketch_points"],
+            "associated_nuts": ["none", "hex_nut", "nyloc_nut"],
+            "fastener_materials": fastener_materials,
+        }))
+    }
+
+    /// Evaluate closed-form Hertzian elastic contact stress, subsurface Tresca shear, elastic
+    /// indentation approach, linearized contact stiffness, and brinelling safety factors for
+    /// point (sphere-on-flat/sphere/socket) or line (cylinder-on-flat/socket-rim) contacts.
+    fn evaluate_hertz_contact(&mut self, args: Value) -> Result<Value, String> {
+        let lookup_mat = |doc: Option<&Document>, id: &str| -> Option<materials::Material> {
+            if let Some(d) = doc {
+                if let Some(m) = materials::find(d, id) {
+                    return Some(m);
+                }
+            } else if let Some(m) = materials::library().into_iter().find(|m| m.id == id) {
+                return Some(m);
+            }
+            extended_fixing_materials()
+                .into_iter()
+                .find(|m| m.id.eq_ignore_ascii_case(id))
+        };
+
+        let target_mat_id = args
+            .get("target_material")
+            .or_else(|| args.get("mat"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let indenter_mat_id = args
+            .get("indenter_material")
+            .or_else(|| args.get("indenter"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let target_mat = match target_mat_id {
+            Some("part") | None => self
+                .doc
+                .as_ref()
+                .and_then(|d| lookup_mat(Some(d), &d.material)),
+            Some(id) => Some(lookup_mat(self.doc.as_ref(), id).ok_or_else(|| {
+                format!("evaluate_hertz_contact: unknown target_material {id:?}")
+            })?),
+        };
+        let indenter_mat = match indenter_mat_id {
+            Some(id) => Some(lookup_mat(self.doc.as_ref(), id).ok_or_else(|| {
+                format!("evaluate_hertz_contact: unknown indenter_material {id:?}")
+            })?),
+            None => None,
+        };
+
+        let e_t = args
+            .get("e_target_mpa")
+            .and_then(Value::as_f64)
+            .or_else(|| target_mat.as_ref().map(|m| m.e))
+            .ok_or_else(|| {
+                "evaluate_hertz_contact: supply target_material or e_target_mpa".to_string()
+            })?;
+        let nu_t = args
+            .get("nu_target")
+            .and_then(Value::as_f64)
+            .or_else(|| target_mat.as_ref().map(|m| m.nu))
+            .unwrap_or(0.30);
+        let sy_t = args
+            .get("yield_target_mpa")
+            .and_then(Value::as_f64)
+            .or_else(|| target_mat.as_ref().map(|m| m.yield_strength))
+            .unwrap_or(250.0);
+
+        let e_i = args
+            .get("e_indenter_mpa")
+            .and_then(Value::as_f64)
+            .or_else(|| indenter_mat.as_ref().map(|m| m.e))
+            .unwrap_or(210_000.0);
+        let nu_i = args
+            .get("nu_indenter")
+            .and_then(Value::as_f64)
+            .or_else(|| indenter_mat.as_ref().map(|m| m.nu))
+            .unwrap_or(0.29);
+
+        if !(e_t.is_finite() && e_t > 0.0 && e_i.is_finite() && e_i > 0.0) {
+            return Err("evaluate_hertz_contact: moduli must be positive finite numbers".into());
+        }
+
+        let force_n = args
+            .get("force_n")
+            .or_else(|| args.get("force"))
+            .and_then(Value::as_f64)
+            .ok_or_else(|| "evaluate_hertz_contact: missing force_n".to_string())?;
+        if !(force_n.is_finite() && force_n > 0.0) {
+            return Err(format!(
+                "evaluate_hertz_contact: force_n must be > 0 (got {force_n})"
+            ));
+        }
+        let wedge = args
+            .get("wedge")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .max(1e-9);
+        let f_wedge = force_n * wedge;
+
+        // Effective radius: direct `r_mm` / `r` OR `1/R_eff = 1/r1_mm + 1/r2_mm` (r2_mm < 0 = concave)
+        let r_eff = if let Some(r1) = args.get("r1_mm").and_then(Value::as_f64) {
+            if !(r1.is_finite() && r1 > 0.0) {
+                return Err("evaluate_hertz_contact: r1_mm must be > 0".into());
+            }
+            if let Some(r2) = args.get("r2_mm").and_then(Value::as_f64) {
+                let inv_r = (1.0 / r1) + (1.0 / r2);
+                if !(inv_r.is_finite() && inv_r > 0.0) {
+                    return Err(format!(
+                        "evaluate_hertz_contact: non-positive effective curvature 1/r1 + 1/r2 (r1={r1}, r2={r2})"
+                    ));
+                }
+                1.0 / inv_r
+            } else {
+                r1
+            }
+        } else {
+            args.get("r_mm")
+                .or_else(|| args.get("r"))
+                .and_then(Value::as_f64)
+                .filter(|&v| v.is_finite() && v > 0.0)
+                .ok_or_else(|| {
+                    "evaluate_hertz_contact: supply positive r_mm (or r1_mm [+ r2_mm])".to_string()
+                })?
+        };
+
+        let hole_r = args
+            .get("hole_r_mm")
+            .or_else(|| args.get("hole_r"))
+            .and_then(Value::as_f64)
+            .filter(|&v| v.is_finite() && v > 0.0);
+        let explicit_len = args
+            .get("length_mm")
+            .or_else(|| args.get("length"))
+            .and_then(Value::as_f64)
+            .filter(|&v| v.is_finite() && v > 0.0);
+        let line_len = hole_r
+            .map(|hr| 2.0 * std::f64::consts::PI * hr)
+            .or(explicit_len);
+        let mode_req = args.get("mode").and_then(Value::as_str);
+        let is_line = match mode_req {
+            Some("line") => {
+                if line_len.is_none() {
+                    return Err(
+                        "evaluate_hertz_contact: mode='line' requires length_mm or hole_r_mm"
+                            .into(),
+                    );
+                }
+                true
+            }
+            Some("point") => false,
+            Some(other) => {
+                return Err(format!(
+                    "evaluate_hertz_contact: invalid mode {other:?} (expected point|line)"
+                ))
+            }
+            None => line_len.is_some(),
+        };
+
+        let denom = (1.0 - nu_i * nu_i) / e_i + (1.0 - nu_t * nu_t) / e_t;
+        let e_star = 1.0 / denom.max(1e-18);
+
+        let (
+            mode,
+            half_w_or_a,
+            contact_area,
+            p0,
+            p0_wedge,
+            p_mean,
+            tau_max,
+            z_tau_max,
+            delta_mm,
+            k_n_n_per_mm,
+        ) = if is_line {
+            let len = line_len.unwrap();
+            let fp_nom = force_n / len;
+            let fp_wedge = f_wedge / len;
+            let p0 = (fp_nom * e_star / (std::f64::consts::PI * r_eff)).sqrt();
+            let p0_w = (fp_wedge * e_star / (std::f64::consts::PI * r_eff)).sqrt();
+            let b = (4.0 * fp_nom * r_eff / (std::f64::consts::PI * e_star)).sqrt();
+            let area = 2.0 * b * len;
+            let p_mean = (std::f64::consts::PI / 4.0) * p0_w;
+            let tau_max = 0.30 * p0_w;
+            let z_tau = 0.78 * b;
+            // Johnson / Roark elastic approach for cylinder-on-half-space
+            let log_term = (4.0 * r_eff / b.max(1e-12)).max(2.0).ln() - 0.5;
+            let delta = (2.0 * fp_nom / (std::f64::consts::PI * e_star)) * log_term.max(0.1);
+            let k_n = force_n / delta.max(1e-12);
+            (
+                "line", b, area, p0, p0_w, p_mean, tau_max, z_tau, delta, k_n,
+            )
+        } else {
+            let a = (3.0 * force_n * r_eff / (4.0 * e_star)).cbrt();
+            let p0 = (6.0 * force_n * e_star * e_star
+                / (std::f64::consts::PI.powi(3) * r_eff * r_eff))
+                .cbrt();
+            let p0_w = (6.0 * f_wedge * e_star * e_star
+                / (std::f64::consts::PI.powi(3) * r_eff * r_eff))
+                .cbrt();
+            let area = std::f64::consts::PI * a * a;
+            let p_mean = (2.0 / 3.0) * p0_w;
+            let tau_max = 0.31 * p0_w;
+            let z_tau = 0.48 * a;
+            let delta = a * a / r_eff;
+            let k_n = 2.0 * e_star * a;
+            (
+                "point", a, area, p0, p0_w, p_mean, tau_max, z_tau, delta, k_n,
+            )
+        };
+
+        let yield_sf = if p0_wedge > 1e-12 {
+            sy_t / p0_wedge
+        } else {
+            1e9
+        };
+        let brinell_sf = if p0_wedge > 1e-12 {
+            1.6 * sy_t / p0_wedge
+        } else {
+            1e9
+        };
+
+        let mut persisted = Value::Null;
+        if flag(&args, "persist_to_doc") {
+            let d = self.doc.as_mut().ok_or(NO_DOC)?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("hertz_contact")
+                .to_string();
+            let contact = HertzContact {
+                id,
+                mat: target_mat_id.unwrap_or("part").to_string(),
+                indenter: indenter_mat_id.unwrap_or("steel_10_9").to_string(),
+                r: r_eff,
+                hole_r,
+                length: if hole_r.is_some() { None } else { explicit_len },
+                force: force_n,
+                wedge,
+                case: args
+                    .get("case")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            };
+            let out = apply_doc_command(d, DocCommand::UpsertHertzContact { contact })?;
+            persisted = json!({
+                "id": out.entity_id,
+                "action": out.action,
+                "problems": out.problems,
+            });
+        }
+
+        Ok(json!({
+            "mode": mode,
+            "target_material": target_mat.as_ref().map(|m| m.id.as_str()).unwrap_or("inline"),
+            "indenter_material": indenter_mat.as_ref().map(|m| m.id.as_str()).unwrap_or("inline"),
+            "e_star_mpa": e_star,
+            "r_eff_mm": r_eff,
+            "contact_length_mm": line_len,
+            "force_n": force_n,
+            "wedge": wedge,
+            "f_wedge_n": f_wedge,
+            "contact_half_width_or_radius_mm": half_w_or_a,
+            "contact_area_mm2": contact_area,
+            "p0_mpa": p0,
+            "p0_wedge_mpa": p0_wedge,
+            "p_mean_mpa": p_mean,
+            "tau_max_mpa": tau_max,
+            "z_tau_max_mm": z_tau_max,
+            "indentation_mm": delta_mm,
+            "normal_stiffness_n_per_mm": k_n_n_per_mm,
+            "target_yield_mpa": sy_t,
+            "yield_sf": yield_sf,
+            "brinell_sf": brinell_sf,
+            "brinells": p0_wedge > sy_t,
+            "persisted": persisted,
+        }))
+    }
+
+    /// Extract 3D FEA scalar surrogates (`fea_mass_g`, `fea_compliance`, `fea_max_disp_mm`,
+    /// `fea_max_vm_mpa`, `fea_max_temp_c`, `fea_mode1_hz`) from the open `.fsm` document and
+    /// inject them into `doc.lets` so declarative 0D/1D `system` equations can couple directly
+    /// to live 3D continuum stiffness, mass, thermal, and modal responses.
+    fn inject_3d_surrogate_lets(
+        &mut self,
+        metrics: &[String],
+        dofs: Option<u64>,
+        h: Option<f64>,
+    ) -> Result<Value, String> {
+        let want_modal = metrics
+            .iter()
+            .any(|m| matches!(m.as_str(), "mode_1_hz" | "fea_mode1_hz" | "mode_1" | "all"));
+        let want_static = metrics.iter().any(|m| {
+            matches!(
+                m.as_str(),
+                "mass_g"
+                    | "fea_mass_g"
+                    | "compliance"
+                    | "fea_compliance"
+                    | "max_displacement"
+                    | "fea_max_disp_mm"
+                    | "max_vm_elem"
+                    | "fea_max_vm_mpa"
+                    | "max_temp"
+                    | "fea_max_temp_c"
+                    | "all"
+            )
+        });
+        let mut injected = serde_json::Map::new();
+        let d_snap = self.doc()?.clone();
+        if d_snap.root.is_empty() {
+            return Err("extract_3d_lets: open document has no 3D shapes".into());
+        }
+        // Temporarily drop `system_block` while computing the 3D surrogate baseline so a not-yet-
+        // validated system block referencing `fea_*` lets can be populated before compiling.
+        let mut bare = d_snap.clone();
+        bare.system_block = None;
+        if bare.solve.build.is_none() {
+            bare.solve.build = Some([0.0, 0.0]);
+        }
+        let bare_fsm = fsm::print(&bare);
+
+        if want_static {
+            let mut q = json!({ "kind": "solve" });
+            if let Some(d_n) = dofs {
+                q["dofs"] = json!(d_n);
+            } else if let Some(hv) = h {
+                q["h"] = json!(hv);
+            } else {
+                q["dofs"] = json!(6000);
+            }
+            let req = json!({ "apiv": APIV, "doc": bare_fsm, "question": q }).to_string();
+            let ans = respond(&req);
+            if ans.is_error {
+                return Err(format!("extract_3d_lets static solve failed: {}", ans.body));
+            }
+            let v: Value = serde_json::from_str(&ans.body)
+                .map_err(|e| format!("extract_3d_lets parse: {e}"))?;
+            if let Some(mass_g) = v
+                .pointer("/single/graded/mass_g")
+                .or_else(|| v.pointer("/single/peel/mass_g"))
+                .and_then(Value::as_f64)
+            {
+                injected.insert("fea_mass_g".into(), json!(mass_g));
+            }
+            if let Some(cases) = v.pointer("/single/cases").and_then(Value::as_array) {
+                let max_disp = cases
+                    .iter()
+                    .filter_map(|c| c.get("max_displacement").and_then(Value::as_f64))
+                    .fold(0.0f64, f64::max);
+                let max_vm = cases
+                    .iter()
+                    .filter_map(|c| c.get("max_von_mises").and_then(Value::as_f64))
+                    .fold(0.0f64, f64::max);
+                let max_comp = cases
+                    .iter()
+                    .filter_map(|c| c.get("compliance").and_then(Value::as_f64))
+                    .fold(0.0f64, f64::max);
+                let max_t = cases
+                    .iter()
+                    .filter_map(|c| c.get("max_temp").and_then(Value::as_f64))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                injected.insert("fea_max_disp_mm".into(), json!(max_disp));
+                injected.insert("fea_max_vm_mpa".into(), json!(max_vm));
+                injected.insert("fea_compliance".into(), json!(max_comp));
+                if max_t.is_finite() {
+                    injected.insert("fea_max_temp_c".into(), json!(max_t));
+                }
+            }
+        }
+        if want_modal {
+            let mut q = json!({ "kind": "modes", "n": 3 });
+            if let Some(d_n) = dofs {
+                q["dofs"] = json!(d_n);
+            } else if let Some(hv) = h {
+                q["h"] = json!(hv);
+            } else {
+                q["dofs"] = json!(5000);
+            }
+            let req = json!({ "apiv": APIV, "doc": bare_fsm, "question": q }).to_string();
+            let ans = respond(&req);
+            if ans.is_error {
+                return Err(format!("extract_3d_lets modal solve failed: {}", ans.body));
+            }
+            let v: Value = serde_json::from_str(&ans.body)
+                .map_err(|e| format!("extract_3d_lets modal parse: {e}"))?;
+            if let Some(f1) = v
+                .pointer("/single/modes/frequencies_hz/0")
+                .and_then(Value::as_f64)
+            {
+                injected.insert("fea_mode1_hz".into(), json!(f1));
+            }
+        }
+
+        let d = self.doc.as_mut().ok_or(NO_DOC)?;
+        for (k, val) in &injected {
+            if let Some(num) = val.as_f64() {
+                let _ = apply_doc_command(
+                    d,
+                    DocCommand::SetLet {
+                        name: k.clone(),
+                        value: num,
+                        expr: None,
+                    },
+                )?;
+            }
+        }
+        Ok(Value::Object(injected))
+    }
+
+    /// Author, update, or clear a declarative `system <id> { ... }` 0D/1D coupled equation block
+    /// in the active `.fsm` document without hand-editing raw `.fsm` syntax. Supports optional
+    /// `extract_3d_lets` 3D-FEA surrogate injection and optional immediate `solve_now: true`.
+    fn upsert_system_block(&mut self, args: Value) -> Result<Value, String> {
+        if self.doc.is_none() {
+            self.doc = Some(Document::default());
+        }
+        if flag(&args, "clear") {
+            let d = self.doc.as_mut().ok_or(NO_DOC)?;
+            let out = apply_doc_command(d, DocCommand::SetSystemBlock { system: None })?;
+            return Ok(json!({
+                "cleared": true,
+                "problems": out.problems,
+            }));
+        }
+
+        let mut injected_lets = Value::Null;
+        if let Some(ext) = args.get("extract_3d_lets") {
+            let metrics: Vec<String> = if ext.as_bool() == Some(true) {
+                vec!["all".to_string()]
+            } else if let Some(arr) = ext.as_array() {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if !metrics.is_empty() {
+                injected_lets = self.inject_3d_surrogate_lets(
+                    &metrics,
+                    args.get("dofs").and_then(Value::as_u64),
+                    args.get("h").and_then(Value::as_f64),
+                )?;
+            }
+        }
+
+        let solve_now = flag(&args, "solve_now");
+        let sync_cad = args
+            .get("sync_cad")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let raw_sys = args.get("system").cloned().unwrap_or(args);
+        let normalized = normalize_declarative_system_json(raw_sys)?;
+        let sys: DeclarativeSystem = serde_json::from_value(normalized)
+            .map_err(|e| format!("upsert_system_block: invalid system schema: {e}"))?;
+        let sys_id = sys.id.clone();
+
+        let d = self.doc.as_mut().ok_or(NO_DOC)?;
+        let out = apply_doc_command(d, DocCommand::SetSystemBlock { system: Some(sys) })?;
+        let printed = fsm::print(d);
+        let mut resp = json!({
+            "system_id": sys_id,
+            "action": out.action,
+            "injected_3d_lets": injected_lets,
+            "problems": out.problems,
+            "fsm": printed,
+        });
+        if solve_now {
+            let solved = self.solve_coupled_system(json!({
+                "system_id": sys_id,
+                "sync_cad": sync_cad,
+            }))?;
+            resp["solved"] = solved;
+        }
+        Ok(resp)
     }
 
     fn upsert_custom_material(&mut self, args: Value) -> Result<Value, String> {
@@ -2734,6 +3350,26 @@ impl Server {
             .or_else(|| self.epistemic_theta.clone());
 
         if doc_decl_id.as_deref() == Some(system_id.as_str()) {
+            let mut injected_lets = Value::Null;
+            if let Some(ext) = args.get("extract_3d_lets") {
+                let metrics: Vec<String> = if ext.as_bool() == Some(true) {
+                    vec!["all".to_string()]
+                } else if let Some(arr) = ext.as_array() {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if !metrics.is_empty() {
+                    injected_lets = self.inject_3d_surrogate_lets(
+                        &metrics,
+                        args.get("dofs").and_then(Value::as_u64),
+                        args.get("h").and_then(Value::as_f64),
+                    )?;
+                }
+            }
             let doc_ref = self.doc.as_ref().expect("checked doc_decl_id");
             let sys = DeclarativeCoupledSystem::from_document(doc_ref)?;
             let explicit_p: Option<Vec<f64>> = args
@@ -2767,6 +3403,7 @@ impl Server {
                 "constraints_pass_p50": pass_p50,
                 "constraints_pass_robust_p90": pass_p90,
                 "declarative_visual": declarative_visual,
+                "injected_3d_lets": injected_lets,
                 "synced_to_cad_doc": sync_cad,
                 "fsm_3d": fsm_3d,
             }));
@@ -3000,16 +3637,16 @@ impl Server {
         }))
     }
 
-    /// Solve the CNC Machine Twin: a machine plant + tool + cutting params + toolpath → position-
-    /// dependent compliance map (X/Y/Z), estimated modes, per-point deflection field, pre-compensated
-    /// G-code, and residual stats. Document-free analytical tool (mirrors `solve_drone_antenna`); the
-    /// machine model + deflection pre-compensation engine (`fieldsmith_solve::machine`). The exokey
-    /// clamp toolpath is bundled as the `exokey-clamp` preset. Model-accuracy-limited simulation.
+    /// Solve the CNC Machine Twin: any user-supplied or preset machine plant + tool + cutting
+    /// params + toolpath → position-dependent compliance maps (X/Y/Z), estimated modes, swept
+    /// radial engagement / chatter risk, per-point deflection field, pre-compensated G-code,
+    /// and residual stats. Supports full or partial JSON overrides on `plant`, `tool`, `cutting`,
+    /// `thermal`, and `workpiece_material` shorthand.
     fn solve_machine_twin(&mut self, args: Value) -> Result<Value, String> {
         use fieldsmith_solve::machine::{
             compensate, duet_6061_finish_cutting, duet_6061_surfacing_cutting,
-            duet_6061_surfacing_tool, duet_home_made, duet_home_made_calibrated, Cutting,
-            MachinePlant, ThermalState, ToolModel,
+            duet_6061_surfacing_tool, duet_home_made, duet_home_made_calibrated, Beam, Cutting,
+            Gantry, MachinePlant, Rails, Screws, Section, Spindle, ThermalState, ToolModel,
         };
         let preset_name = args
             .get("preset")
@@ -3024,36 +3661,175 @@ impl Server {
         let is_6061_finish = matches!(preset_name, "duet_6061_finish" | "duet-6061-finish")
             || matches!(preset_tp, Some("duet-6061-finish" | "duet_6061_finish"));
 
-        let plant: MachinePlant = match args.get("plant") {
-            Some(p) if !p.is_null() => serde_json::from_value(p.clone()).map_err(|e| format!("invalid plant: {e}"))?,
-            _ => match preset_name {
-                "duet_home_made" | "duet" if !(is_6061_rough || is_6061_finish) => duet_home_made(),
-                "duet_home_made" | "duet" | "duet_home_made_300x320" | "duet_calibrated"
-                | "duet_6061_surfacing" | "duet-6061-surfacing" | "duet_6061_finish" | "duet-6061-finish" => {
-                    duet_home_made_calibrated()
-                }
-                other => return Err(format!("unknown machine preset '{other}' (expected duet_home_made or duet_6061_surfacing, or supply plant)")),
+        let base_plant: MachinePlant = match preset_name {
+            "duet_home_made" | "duet" if !(is_6061_rough || is_6061_finish) => duet_home_made(),
+            "duet_home_made"
+            | "duet"
+            | "duet_home_made_300x320"
+            | "duet_calibrated"
+            | "duet_home_made_calibrated"
+            | "duet_6061_surfacing"
+            | "duet-6061-surfacing"
+            | "duet_6061_finish"
+            | "duet-6061-finish" => duet_home_made_calibrated(),
+            "generic_3axis_mill" => MachinePlant {
+                name: "Generic 3-Axis Cast-Iron Benchtop Mill (400×250×250 mm)".into(),
+                envelope_mm: [400.0, 250.0, 250.0],
+                bed_plate_mm: Some([500.0, 300.0, 45.0]),
+                gantry: Gantry {
+                    x_bridge: Beam {
+                        length_mm: 450.0,
+                        section: Section::HollowBox {
+                            outer: [140.0, 140.0],
+                            inner: [110.0, 110.0],
+                        },
+                        e_mpa: 120_000.0,
+                        rho_g_cm3: 7.2,
+                        count: 1,
+                    },
+                    y_beams: Beam {
+                        length_mm: 350.0,
+                        section: Section::HollowBox {
+                            outer: [120.0, 120.0],
+                            inner: [94.0, 94.0],
+                        },
+                        e_mpa: 120_000.0,
+                        rho_g_cm3: 7.2,
+                        count: 2,
+                    },
+                    z_ram_stiffness_n_um: 35.0,
+                },
+                rails: Rails {
+                    stiffness_n_um: 140.0,
+                    blocks_in_path: 4,
+                },
+                screws: Screws {
+                    root_dia_mm: 16.0,
+                    length_mm: 450.0,
+                    e_mpa: 210_000.0,
+                },
+                spindle: Spindle {
+                    mass_kg: 12.0,
+                    power_kw: 2.2,
+                },
             },
+            "desktop_router" => MachinePlant {
+                name: "Desktop Aluminium-Extrusion CNC Router (300×300×80 mm)".into(),
+                envelope_mm: [300.0, 300.0, 80.0],
+                bed_plate_mm: None,
+                gantry: Gantry {
+                    x_bridge: Beam {
+                        length_mm: 380.0,
+                        section: Section::HollowBox {
+                            outer: [80.0, 40.0],
+                            inner: [72.0, 32.0],
+                        },
+                        e_mpa: 69_000.0,
+                        rho_g_cm3: 2.7,
+                        count: 1,
+                    },
+                    y_beams: Beam {
+                        length_mm: 380.0,
+                        section: Section::HollowBox {
+                            outer: [40.0, 80.0],
+                            inner: [32.0, 72.0],
+                        },
+                        e_mpa: 69_000.0,
+                        rho_g_cm3: 2.7,
+                        count: 2,
+                    },
+                    z_ram_stiffness_n_um: 6.0,
+                },
+                rails: Rails {
+                    stiffness_n_um: 30.0,
+                    blocks_in_path: 4,
+                },
+                screws: Screws {
+                    root_dia_mm: 10.0,
+                    length_mm: 380.0,
+                    e_mpa: 210_000.0,
+                },
+                spindle: Spindle {
+                    mass_kg: 2.2,
+                    power_kw: 0.8,
+                },
+            },
+            other if args.get("plant").is_some_and(|p| !p.is_null()) => {
+                let _ = other;
+                duet_home_made_calibrated()
+            }
+            other => {
+                return Err(format!(
+                    "unknown machine preset '{other}' (expected duet_home_made, duet_home_made_calibrated, duet_6061_surfacing, duet_6061_finish, generic_3axis_mill, or desktop_router — or supply `plant`)"
+                ))
+            }
+        };
+
+        let plant: MachinePlant = match args.get("plant") {
+            Some(p) if !p.is_null() => {
+                let mut merged = serde_json::to_value(&base_plant).map_err(|e| e.to_string())?;
+                merge_json_object(&mut merged, p);
+                serde_json::from_value(merged).map_err(|e| format!("invalid plant: {e}"))?
+            }
+            _ => base_plant,
+        };
+
+        let base_tool = if is_6061_rough || is_6061_finish {
+            duet_6061_surfacing_tool()
+        } else {
+            ToolModel::default()
         };
         let tool: ToolModel = match args.get("tool") {
             Some(t) if !t.is_null() => {
-                serde_json::from_value(t.clone()).map_err(|e| format!("invalid tool: {e}"))?
+                let mut merged = serde_json::to_value(&base_tool).map_err(|e| e.to_string())?;
+                merge_json_object(&mut merged, t);
+                serde_json::from_value(merged).map_err(|e| format!("invalid tool: {e}"))?
             }
-            _ if is_6061_rough || is_6061_finish => duet_6061_surfacing_tool(),
-            _ => ToolModel::default(),
+            _ => base_tool,
         };
+
+        let mut base_cutting = if is_6061_finish {
+            duet_6061_finish_cutting()
+        } else if is_6061_rough {
+            duet_6061_surfacing_cutting()
+        } else {
+            Cutting::default()
+        };
+        if let Some(mat_name) = args.get("workpiece_material").and_then(Value::as_str) {
+            let kc = match mat_name.trim().to_ascii_lowercase().as_str() {
+                "al6061" | "al6061_t6" | "6061" | "aluminium" | "aluminum" => 800.0,
+                "al7075" | "al7075_t6" | "7075" => 920.0,
+                "steel" | "steel_1018" | "mild_steel" => 2100.0,
+                "ss316l" | "ss304" | "stainless" => 2550.0,
+                "ti64" | "titanium" => 1750.0,
+                "brass" | "c360" => 780.0,
+                "g10" | "g10_fr4" | "fr4" => 420.0,
+                "cfrp" | "carbon_fibre" | "carbon_fiber" => 480.0,
+                "delrin" | "pom" | "acetal" | "acrylic" | "pmma" => 260.0,
+                "hardwood" | "wood" | "plywood" => 180.0,
+                other => {
+                    return Err(format!(
+                        "solve_machine_twin: unknown workpiece_material {other:?} (supply cutting.kc_mpa explicitly or use al6061|al7075|steel|ss316l|ti64|brass|g10|cfrp|delrin|hardwood)"
+                    ))
+                }
+            };
+            base_cutting.kc_mpa = kc;
+        }
         let cutting: Cutting = match args.get("cutting") {
             Some(c) if !c.is_null() => {
-                serde_json::from_value(c.clone()).map_err(|e| format!("invalid cutting: {e}"))?
+                let mut merged = serde_json::to_value(&base_cutting).map_err(|e| e.to_string())?;
+                merge_json_object(&mut merged, c);
+                serde_json::from_value(merged).map_err(|e| format!("invalid cutting: {e}"))?
             }
-            _ if is_6061_finish => duet_6061_finish_cutting(),
-            _ if is_6061_rough => duet_6061_surfacing_cutting(),
-            _ => Cutting::default(),
+            _ => base_cutting,
         };
         let thermal: Option<ThermalState> = match args.get("thermal") {
-            Some(t) if !t.is_null() => Some(
-                serde_json::from_value(t.clone()).map_err(|e| format!("invalid thermal: {e}"))?,
-            ),
+            Some(t) if !t.is_null() => {
+                let mut merged =
+                    serde_json::to_value(ThermalState::default()).map_err(|e| e.to_string())?;
+                merge_json_object(&mut merged, t);
+                Some(serde_json::from_value(merged).map_err(|e| format!("invalid thermal: {e}"))?)
+            }
             _ => None,
         };
         let default_tp = if is_6061_finish {
@@ -3092,6 +3868,7 @@ impl Server {
             thermal.as_ref(),
         );
         Ok(json!({
+            "plant_name": plant.name,
             "stats": result.stats,
             "engagement": result.engagement,
             "modes": result.modes,
@@ -3466,6 +4243,125 @@ fn compute_adjoint_step(
     next_p
 }
 
+fn merge_json_object(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                if let Some(existing) = b.get_mut(k) {
+                    merge_json_object(existing, v);
+                } else {
+                    b.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (b, p) => {
+            *b = p.clone();
+        }
+    }
+}
+
+/// Normalize ergonomic MCP JSON shorthands into the exact [`DeclarativeSystem`] serde schema:
+/// - `states[*].init` -> `init_expr` (accepting numbers or expression strings)
+/// - `designs[*].bounds: [min, max]` -> `min`, `max`
+/// - `epistemics[*].bounds: [min, max]` -> `min`, `max` (or defaults `nominal ± 5*sigma`)
+/// - `objectives[*].kind` string shorthand (`"minimize"`, `"maximize"`, `"upper"` + `limit`,
+///   `"lower"` + `limit`, `"band"` + `min`/`max`) -> tagged `DeclObjKind` object.
+fn normalize_declarative_system_json(mut raw: Value) -> Result<Value, String> {
+    let Some(obj) = raw.as_object_mut() else {
+        return Err("upsert_system_block: expected a JSON object".into());
+    };
+    obj.remove("extract_3d_lets");
+    obj.remove("solve_now");
+    obj.remove("sync_cad");
+    obj.remove("dofs");
+    obj.remove("h");
+    obj.remove("clear");
+
+    if let Some(states) = obj.get_mut("states").and_then(Value::as_array_mut) {
+        for st in states {
+            if let Some(sm) = st.as_object_mut() {
+                if !sm.contains_key("init_expr") {
+                    if let Some(init_v) = sm.remove("init") {
+                        let s = match init_v {
+                            Value::String(s) => s,
+                            Value::Number(n) => n.to_string(),
+                            other => other.to_string(),
+                        };
+                        sm.insert("init_expr".into(), Value::String(s));
+                    } else {
+                        sm.insert("init_expr".into(), Value::String("0".into()));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(designs) = obj.get_mut("designs").and_then(Value::as_array_mut) {
+        for dp in designs {
+            if let Some(dm) = dp.as_object_mut() {
+                if let Some(bounds) = dm.remove("bounds").and_then(|v| v.as_array().cloned()) {
+                    if bounds.len() == 2 {
+                        dm.entry("min").or_insert_with(|| bounds[0].clone());
+                        dm.entry("max").or_insert_with(|| bounds[1].clone());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(eps) = obj.get_mut("epistemics").and_then(Value::as_array_mut) {
+        for ep in eps {
+            if let Some(em) = ep.as_object_mut() {
+                if let Some(bounds) = em.remove("bounds").and_then(|v| v.as_array().cloned()) {
+                    if bounds.len() == 2 {
+                        em.entry("min").or_insert_with(|| bounds[0].clone());
+                        em.entry("max").or_insert_with(|| bounds[1].clone());
+                    }
+                }
+                let nom = em.get("nominal").and_then(Value::as_f64).unwrap_or(0.0);
+                let sig = em
+                    .get("sigma")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.1)
+                    .max(1e-6);
+                em.entry("min").or_insert_with(|| json!(nom - 5.0 * sig));
+                em.entry("max").or_insert_with(|| json!(nom + 5.0 * sig));
+            }
+        }
+    }
+    if let Some(objs) = obj.get_mut("objectives").and_then(Value::as_array_mut) {
+        for ob in objs {
+            if let Some(om) = ob.as_object_mut() {
+                if let Some(kind_str) = om
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_ascii_lowercase())
+                {
+                    let lim = om.remove("limit").and_then(|v| v.as_f64());
+                    let bmin = om.remove("min").and_then(|v| v.as_f64());
+                    let bmax = om.remove("max").and_then(|v| v.as_f64());
+                    let tagged = match kind_str.as_str() {
+                        "minimize" => json!({ "kind": "minimize" }),
+                        "maximize" => json!({ "kind": "maximize" }),
+                        "upper" => json!({ "kind": "upper", "limit": lim.unwrap_or(0.0) }),
+                        "lower" => json!({ "kind": "lower", "limit": lim.unwrap_or(0.0) }),
+                        "band" => json!({
+                            "kind": "band",
+                            "min": bmin.unwrap_or(0.0),
+                            "max": bmax.unwrap_or(1.0)
+                        }),
+                        other => {
+                            return Err(format!(
+                                "upsert_system_block: unknown objective kind {other:?} (expected minimize|maximize|upper|lower|band)"
+                            ))
+                        }
+                    };
+                    om.insert("kind".into(), tagged);
+                }
+            }
+        }
+    }
+    Ok(raw)
+}
+
 fn json_err(code: i32, message: &str) -> Value {
     json!({"code": code, "message": message})
 }
@@ -3706,7 +4602,11 @@ const TOOLS_JSON: &str = r#"[
  {"name":"add_convection","description":"Apply a Robin convective boundary condition (`h` in 1/mm = `(h_SI / k_solid) * 1e-3`, `t_inf` in °C, with optional world-space `h_fn` and `tinf_fn` f(x,y,z,r)) on a region for a thermal case.","inputSchema":{"type":"object","required":["region"],"properties":{"id":{"type":"string"},"region":{"type":"string"},"h":{"type":"number"},"h_fn":{"type":"string"},"t_inf":{"type":"number"},"tinf":{"type":"number"},"tinf_fn":{"type":"string"},"case":{"type":"string"}}}},
  {"name":"add_heatflux","description":"Apply a Neumann heat-flux boundary condition (`q` in K/mm, or world-space `q_fn` f(x,y,z,r)) on a region for a thermal case.","inputSchema":{"type":"object","required":["region"],"properties":{"id":{"type":"string"},"region":{"type":"string"},"q":{"type":"number"},"q_fn":{"type":"string"},"case":{"type":"string"}}}},
  {"name":"set_material","description":"Assign a material label to a specific shape `node`, or omit `node` to set the document's default material.","inputSchema":{"type":"object","required":["material"],"properties":{"node":{"type":"string"},"material":{"type":"string"}}}},
+ {"name":"list_materials","description":"Discover built-in engineering materials, extended fastener/aerospace materials, and document `custommaterial` definitions with elastic, thermal, plasticity, and Weibull properties. Supports optional `query` substring and `role` (`structural`|`fluid`) filters.","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"role":{"type":"string","enum":["structural","fluid"]},"include_extended":{"type":"boolean"}}}},
+ {"name":"list_fixing_catalog","description":"Discover built-in fastener/washer/nut/snap-fit families (`FixingKind`), metric size tables (`M2.5`–`M8` pilot/clearance/head/boss dimensions), placement modes, nut options, and fastener hardware material properties.","inputSchema":{"type":"object","properties":{"size":{"type":"string"},"kind":{"type":"string"}}}},
+ {"name":"evaluate_hertz_contact","description":"Evaluate closed-form Hertzian elastic contact stress (`p0_mpa`, `p0_wedge_mpa`, `p_mean_mpa`), subsurface Tresca shear (`tau_max_mpa`, `z_tau_max_mm`), contact width/radius, elastic indentation (`indentation_mm`), linearized normal contact stiffness (`normal_stiffness_n_per_mm`), and yield/brinelling safety factors for point (sphere-on-flat/sphere/socket) or line (cylinder-on-flat/socket-rim) contacts. Accepts catalog material IDs and/or inline `(e, nu, yield)` properties, direct `r_mm` or `(r1_mm, r2_mm)` (negative `r2_mm` = concave socket), and optional `persist_to_doc: true`.","inputSchema":{"type":"object","required":["force_n"],"properties":{"mode":{"type":"string","enum":["point","line"]},"target_material":{"type":"string"},"indenter_material":{"type":"string"},"e_target_mpa":{"type":"number"},"nu_target":{"type":"number"},"yield_target_mpa":{"type":"number"},"e_indenter_mpa":{"type":"number"},"nu_indenter":{"type":"number"},"r_mm":{"type":"number"},"r1_mm":{"type":"number"},"r2_mm":{"type":"number"},"length_mm":{"type":"number"},"hole_r_mm":{"type":"number"},"force_n":{"type":"number"},"wedge":{"type":"number"},"persist_to_doc":{"type":"boolean"},"id":{"type":"string"},"case":{"type":"string"}}}},
  {"name":"upsert_custom_material","description":"Define or update a typed `custommaterial` in the open document, including thermal conductivity `k` (`W/(m·K)`), specific heat capacity `cp` (`J/(kg·K)`), Hollomon plasticity (`hardening_n`, `hardening_k`), brittle Weibull modulus (`weibull_m`), and `role` (`\"structural\"` or `\"fluid\"`).","inputSchema":{"type":"object","required":["id","e","nu","density"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"e":{"type":"number"},"nu":{"type":"number"},"yield_strength":{"type":"number"},"yield":{"type":"number"},"density":{"type":"number"},"min_wall":{"type":"number"},"alpha":{"type":"number"},"k":{"type":"number"},"cp":{"type":"number"},"yield_z":{"type":"number"},"shear_z":{"type":"number"},"hardening_n":{"type":"number"},"hardening_k":{"type":"number"},"weibull_m":{"type":"number"},"role":{"type":"string","enum":["structural","fluid"]},"source":{"type":"string"}}}},
+ {"name":"upsert_system_block","description":"Author, update, or clear (`clear: true`) a general-purpose declarative 0D (`nodes=1`) or 1D (`nodes>=2`) coupled multi-physics `system <id> { ... }` block in the active `.fsm` document (arbitrary algebraic/ODE/PDE residuals with Dual-AD, Sparse Adjoint sensitivities, FOSM `p10/p50/p90` UQ, 3D SDF `sections`, and 3D CAD/BC `bindings`). Optionally pass `extract_3d_lets` (`true` or array of `mass_g|compliance|max_displacement|max_vm_elem|max_temp|mode_1_hz`) to inject live 3D FEA scalar surrogates (`fea_*`) into `doc.lets` before compiling, and `solve_now: true` to solve immediately.","inputSchema":{"type":"object","properties":{"clear":{"type":"boolean"},"system":{"type":"object"},"id":{"type":"string"},"title":{"type":"string"},"sector":{"type":"string"},"nodes":{"type":"integer"},"span":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"axis":{"type":"string","enum":["x","y","z","r"]},"designs":{"type":"array","items":{"type":"object"}},"epistemics":{"type":"array","items":{"type":"object"}},"sections":{"type":"array","items":{"type":"object"}},"states":{"type":"array","items":{"type":"object"}},"aux":{"type":"array","items":{"type":"object"}},"residuals":{"type":"array","items":{"type":"object"}},"objectives":{"type":"array","items":{"type":"object"}},"audits":{"type":"array","items":{"type":"object"}},"bindings":{"type":"array","items":{"type":"object"}},"scenarios":{"type":"array","items":{"type":"object"}},"extract_3d_lets":{"type":["boolean","array"]},"dofs":{"type":"integer"},"h":{"type":"number"},"solve_now":{"type":"boolean"},"sync_cad":{"type":"boolean"}}}},
  {"name":"set_let","description":"Set a named `let` variable (or dotted parameter address) and re-evaluate dependent expressions.","inputSchema":{"type":"object","required":["name","value"],"properties":{"name":{"type":"string"},"value":{"type":"number"}}}},
  {"name":"set_fill","description":"Configure or update the document's TPMS lattice fill (including `morph`, `cell_min`, `skin_max`, `erode`, and `rotate`), or clear it (`clear: true`).","inputSchema":{"type":"object","properties":{"clear":{"type":"boolean"},"family":{"type":"string","enum":["gyroid","primitive","diamond"]},"morph":{"type":["string","null"],"enum":["gyroid","primitive","diamond",null]},"mode":{"type":"string","enum":["sheet","network"]},"cell":{"type":"number"},"cell_min":{"type":["number","null"]},"skin":{"type":"number"},"skin_max":{"type":["number","null"]},"erode":{"type":["number","null"]},"rho_min":{"type":"number"},"rho_max":{"type":"number"},"curve":{"type":"number"},"min_wall":{"type":"number"},"protect":{"type":"array","items":{"type":"string"}},"margin":{"type":"number"},"case":{"type":["string","null"]},"rotate":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}}},
  {"name":"set_hx","description":"Configure, update, or clear (`clear: true`) the document's 3D P2 Darcy–Forchheimer porous-media flow & two-stream graded-TPMS conjugate heat-exchanger (`hx`) specification (`inlet`, `outlet`, `mdot`, `tin`, `fluid`, `arrangement`, `cold_mdot`, `cold_tin`, `cold_fluid`, `pout_kpa`).","inputSchema":{"type":"object","properties":{"clear":{"type":"boolean"},"inlet":{"type":"string"},"outlet":{"type":"string"},"mdot":{"type":"number"},"tin":{"type":"number"},"fluid":{"type":"string","enum":["water","air","glycol50","he_2mpa"]},"arrangement":{"type":"string","enum":["counterflow","parallel","crossflow","isothermal_wall"]},"cold_mdot":{"type":["number","null"]},"cold_tin":{"type":"number"},"cold_fluid":{"type":["string","null"],"enum":["water","air","glycol50","he_2mpa",null]},"pout_kpa":{"type":"number"},"pout":{"type":"number"}}}},
@@ -3728,11 +4628,11 @@ const TOOLS_JSON: &str = r#"[
  {"name":"analyze_sdf_channel","description":"Extract 2D flow cross-sections (`A(s)`, wetted perimeter `P_w(s)`, hydraulic diameter `D_h(s)`) or graded-TPMS porous core properties (`passage_mode: \"porous_fill\"` -> `A_core(s)`, `fill_rho`, `K(s)`, `beta(s)`, `a_wet(s)`) directly from the open `.fsm` SDF along `axis` (`x|y|z|r`; `r` = radial annular passage about the z axis), march 1D Darcy-Weisbach / Darcy-Forchheimer + Gnielinski / TPMS convective heat transfer, optionally bind `Convection` / `Pressure` BCs onto `bind_region`, and when `fixed_point: true` iterate 3D P2 steady conduction (+ optional thermo-elastic/pressure clearance feedback) <-> 1D channel with Aitken Δ² relaxation until wall-temperature convergence.","inputSchema":{"type":"object","properties":{"axis":{"type":"string","enum":["x","y","z","r"]},"passage_mode":{"type":"string","enum":["auto","interior_void","solid_core","porous_fill"]},"node_id":{"type":"string"},"stations":{"type":"integer"},"span_mm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"slice_h_mm":{"type":"number"},"mass_flow_kg_s":{"type":"number"},"density_kg_m3":{"type":"number"},"viscosity_pa_s":{"type":"number"},"conductivity_w_m_k":{"type":"number"},"cp_j_kg_k":{"type":"number"},"roughness_mm":{"type":"number"},"inlet_pressure_mpa":{"type":"number"},"inlet_temp_c":{"type":"number"},"wall_temp_c":{"type":"number"},"bind_region":{"type":"string"},"thermal_case":{"type":"string"},"pressure_case":{"type":"string"},"fixed_point":{"type":"boolean"},"tol_c":{"type":"number"},"max_iters":{"type":"integer"},"compliance_feedback":{"type":"boolean"},"dofs":{"type":"integer"},"h":{"type":"number"},"persist_channel":{"type":"boolean"}}}},
  {"name":"export","description":"Mesh or slice-stack the session document (facts, and artifact bytes base64 when stl/mf are requested; pass `slices: true` for 2D `<s:slicestack>` export).","inputSchema":{"type":"object","properties":{"h":{"type":"number"},"layer_h":{"type":"number"},"slices":{"type":"boolean"},"adaptive":{"type":"boolean"},"solid_only":{"type":"boolean"},"stl":{"type":"boolean"},"mf":{"type":"boolean"}}}},
  {"name":"list_coupled_systems","description":"List all available CoupledEngineeringSystem models, including any user-authored declarative `system <id> { ... }` block in the open `.fsm` document plus built-in reference packs.","inputSchema":{"type":"object","additionalProperties":false}},
- {"name":"solve_coupled_system","description":"Solve a CoupledEngineeringSystem (defaults to the open `.fsm` document's declarative `system` block when present) at `design_p` and `epistemic_theta` via monolithic Newton + Dual-AD + Sparse Adjoint `dΦ/dp` + FOSM `p10/p50/p90` UQ, and project bound 0D/1D profiles onto the 3D `.fsm` session document (`sync_cad: true`).","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"sync_cad":{"type":"boolean"}}}},
+ {"name":"solve_coupled_system","description":"Solve a CoupledEngineeringSystem (defaults to the open `.fsm` document's declarative `system` block when present) at `design_p` and `epistemic_theta` via monolithic Newton + Dual-AD + Sparse Adjoint `dΦ/dp` + FOSM `p10/p50/p90` UQ, optionally refreshing 3D FEA surrogate `fea_*` lets (`extract_3d_lets`), and project bound 0D/1D profiles onto the 3D `.fsm` session document (`sync_cad: true`).","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"extract_3d_lets":{"type":["boolean","array"]},"dofs":{"type":"integer"},"h":{"type":"number"},"sync_cad":{"type":"boolean"}}}},
  {"name":"optimise_coupled_system","description":"Take `steps` (default 1) Sparse Adjoint `-dΦ/dp` design optimisation steps on a CoupledEngineeringSystem (including user-authored declarative `.fsm` `system` blocks) and project updated parameters and `lerp(...)` BCs onto the 3D `.fsm` session document.","inputSchema":{"type":"object","properties":{"system_id":{"type":"string"},"design_p":{"type":"array","items":{"type":"number"}},"epistemic_theta":{"type":"array","items":{"type":"number"}},"steps":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
  {"name":"solve_drone_antenna","description":"Solve the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz` ELRS) Antenna VNA frequency sweep (`S11`, `S21`, `VSWR`, 50 Ω Smith Chart `Gamma(f)`, radiation efficiency `eta_rad`, CFRP eddy-current loss) and 3D radiation lobes (`G(theta, phi)`), and sync the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["optimised_default","unoptimised_tucked"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"pod_eps_r":{"type":"number"},"pod_loss_tan":{"type":"number"},"cfrp_conductivity_s_per_m":{"type":"number"},"match_series_nh":{"type":"number"},"match_shunt_pf":{"type":"number"},"sync_cad":{"type":"boolean"}}}},
  {"name":"optimise_drone_antenna","description":"Optimise the 4-inch DeadCat CFRP Drone + Gemini Dual-Band (`900 MHz` + `2.4 GHz`) Antenna geometry (`cfrp_standoff_mm`, `elevation_above_plate_mm`, `low_band_arm_length_mm`, `high_band_arm_length_mm`, `diversity_skew_deg`, `dielectric_pod_wall_mm`) and L-network impedance match (`match_series_nh`, `match_shunt_pf`), returning initial vs. optimised VNA/Smith/Lobe reports and syncing the 3D `.fsm` drone assembly.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["unoptimised_tucked","optimised_default"]},"topology":{"type":"string","enum":["rear_tpu_v_dipole_pod","conformal_arm_folded_fpc","split_front_rear_orthogonal"]},"cfrp_standoff_mm":{"type":"number"},"low_band_arm_length_mm":{"type":"number"},"high_band_arm_length_mm":{"type":"number"},"diversity_skew_deg":{"type":"number"},"elevation_above_plate_mm":{"type":"number"},"dielectric_pod_wall_mm":{"type":"number"},"iterations":{"type":"integer"},"sync_cad":{"type":"boolean"}}}},
- {"name":"solve_machine_twin","description":"Solve the CNC Machine Twin (machine digital twin): a machine plant + tool + cutting params + toolpath -> position-dependent tool-point compliance maps (X/Y/Z), estimated natural frequencies/modes, per-point deflection field, pre-compensated G-code (X/Y/Z offset by predicted deflection + thermal drift), and residual stats. Document-free analytical tool; the exokey section 4.2 G10 clamp toolpath is the bundled 'exokey-clamp' preset and Ian's home-made Duet the 'duet_home_made' machine preset. Model-accuracy-limited simulation (no machine cut); real thermistors/tap-test are Tier 4.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["duet_home_made"]},"plant":{"type":"object","description":"inline MachinePlant JSON (overrides preset)"},"tool":{"type":"object","description":"inline ToolModel JSON {diameter_mm,stickout_mm,e_mpa,flutes}"},"cutting":{"type":"object","description":"inline Cutting JSON {kc_mpa,ap_mm,fz_mm,plunge_ap_mm,plunge_fz_mm}"},"thermal":{"type":"object","description":"inline ThermalState JSON {spindle_c,gantry_c,bed_c,screw_c,reference_c}"},"gcode":{"type":"string","description":"inline toolpath G-code text"},"preset_toolpath":{"type":"string","enum":["exokey-clamp"]},"model_error_frac":{"type":"number"},"map_n":{"type":"integer"}}}},
+ {"name":"solve_machine_twin","description":"Solve the CNC Machine Twin for ANY user-defined or preset 3-axis CNC machine (`plant` structural beams/rails/screws/spindle, `tool`, `cutting` + `workpiece_material` shorthand, optional `thermal` drift, and `gcode` toolpath): computes position-dependent X/Y/Z compliance maps, structural natural frequencies/modes, 2D swept radial engagement & slot-ramp chatter utilization, climb/conventional spindle-nod classification, per-point tool deflection, pre-compensated G-code, and residual stats. Supports partial JSON overrides on `plant`, `tool`, `cutting`, and `thermal`.","inputSchema":{"type":"object","properties":{"preset":{"type":"string","enum":["duet_home_made","duet_home_made_calibrated","duet_6061_surfacing","duet_6061_finish","generic_3axis_mill","desktop_router"]},"workpiece_material":{"type":"string","enum":["al6061","al7075","steel","ss316l","ti64","brass","g10","cfrp","delrin","hardwood"]},"plant":{"type":"object","description":"Full or partial MachinePlant JSON override","properties":{"name":{"type":"string"},"envelope_mm":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"bed_plate_mm":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3},"gantry":{"type":"object"},"rails":{"type":"object"},"screws":{"type":"object"},"spindle":{"type":"object"}}},"tool":{"type":"object","description":"Full or partial ToolModel JSON override","properties":{"diameter_mm":{"type":"number"},"stickout_mm":{"type":"number"},"e_mpa":{"type":"number"},"flutes":{"type":"integer"}}},"cutting":{"type":"object","description":"Full or partial Cutting JSON override","properties":{"kc_mpa":{"type":"number"},"ap_mm":{"type":"number"},"fz_mm":{"type":"number"},"plunge_ap_mm":{"type":"number"},"plunge_fz_mm":{"type":"number"},"rpm":{"type":"number"}}},"thermal":{"type":"object","description":"Full or partial ThermalState JSON override","properties":{"spindle_c":{"type":"number"},"gantry_c":{"type":"number"},"bed_c":{"type":"number"},"screw_c":{"type":"number"},"reference_c":{"type":"number"}}},"gcode":{"type":"string","description":"Inline toolpath G-code text"},"preset_toolpath":{"type":"string","enum":["exokey-clamp","duet-6061-surfacing","duet-6061-finish"]},"model_error_frac":{"type":"number"},"map_n":{"type":"integer"}}}},
 {"name":"discover_compute_peers","description":"Discover Fieldsmith compute servers (`fieldsmith-mcp --serve`) on the local subnet, loopback, or Tailscale/WireGuard interfaces via UDP broadcast (`:18790`) and parallel `/api/health` probes. Returns discovered peers sorted by highest thread count and lowest latency.","inputSchema":{"type":"object","properties":{"ports":{"type":"array","items":{"type":"integer"}},"timeout_ms":{"type":"integer"},"extra_hosts":{"type":"array","items":{"type":"string"}},"include_subnet_sweep":{"type":"boolean"}}}},
  {"name":"connect_compute_peer","description":"Connect this Fieldsmith instance to an external Fieldsmith compute server (e.g. a workstation running `fieldsmith-mcp --serve 0.0.0.0:8080`) by URL or `\"auto\"` (highest thread count peer), syncing the current `.fsm` workspace and offloading `solve` calls.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"extra_hosts":{"type":"array","items":{"type":"string"}}}}},
  {"name":"disconnect_compute_peer","description":"Disconnect from any attached external Fieldsmith compute server and return to local execution.","inputSchema":{"type":"object","additionalProperties":false}}

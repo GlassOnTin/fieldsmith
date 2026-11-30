@@ -137,7 +137,11 @@ fn tools_list_is_an_array_of_the_ten_tools() {
             "add_convection",
             "add_heatflux",
             "set_material",
+            "list_materials",
+            "list_fixing_catalog",
+            "evaluate_hertz_contact",
             "upsert_custom_material",
+            "upsert_system_block",
             "set_let",
             "set_fill",
             "set_hx",
@@ -1627,4 +1631,171 @@ fn multi_project_sessions_and_save_roundtrip_over_mcp() {
     assert!(listed["count"].as_u64().unwrap() >= 3, "{listed}");
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn phase2_catalog_hertz_declarative_system_and_general_machine_twin_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+
+    // 1. Catalog discovery: list_materials & list_fixing_catalog
+    let mats = c.tool_ok(120, "list_materials", json!({ "query": "al6061" }));
+    assert!(mats["count"].as_u64().unwrap() >= 1, "{mats}");
+    let all_mats = c.tool_ok(121, "list_materials", json!({}));
+    assert!(all_mats["count"].as_u64().unwrap() >= 20, "{all_mats}");
+
+    let fix_cat = c.tool_ok(122, "list_fixing_catalog", json!({ "size": "M3" }));
+    assert_eq!(fix_cat["kinds"].as_array().unwrap().len(), 7);
+    assert_eq!(fix_cat["sizes"].as_array().unwrap().len(), 1);
+    assert_eq!(fix_cat["sizes"][0]["name"], "M3");
+
+    // 2. Standalone Hertzian point & line contact checks (matching T29 Al 6061 socket-rim brinelling)
+    let h_line = c.tool_ok(
+        123,
+        "evaluate_hertz_contact",
+        json!({
+            "mode": "line",
+            "target_material": "al6061_t6",
+            "indenter_material": "steel_10_9",
+            "r_mm": 2.4,
+            "hole_r_mm": 1.8,
+            "force_n": 92.45,
+            "wedge": 1.5
+        }),
+    );
+    assert_eq!(h_line["mode"], "line");
+    assert_eq!(h_line["brinells"], true, "{h_line}");
+    assert!(h_line["indentation_mm"].as_f64().unwrap() > 0.0);
+    assert!(h_line["normal_stiffness_n_per_mm"].as_f64().unwrap() > 0.0);
+
+    let h_point = c.tool_ok(
+        124,
+        "evaluate_hertz_contact",
+        json!({
+            "mode": "point",
+            "e_target_mpa": 200000.0,
+            "nu_target": 0.3,
+            "yield_target_mpa": 600.0,
+            "e_indenter_mpa": 200000.0,
+            "nu_indenter": 0.3,
+            "r1_mm": 5.0,
+            "force_n": 100.0
+        }),
+    );
+    assert_eq!(h_point["mode"], "point");
+    // Analytical Hertz sphere-on-flat: E* = E/(2(1-nu^2)) = 109890.11 MPa, a = (3*100*5/(4*E*))^(1/3) = 0.15055 mm
+    let a = h_point["contact_half_width_or_radius_mm"].as_f64().unwrap();
+    assert!((a - 0.15055).abs() < 1e-3, "got a={a}");
+
+    // 3. Author declarative 0D coupled electro-thermal-structural system with 3D FEA surrogate lets!
+    c.tool_ok(
+        125,
+        "new_document",
+        json!({ "name": "DarterMotorArm", "material": "al7075" }),
+    );
+    c.tool_ok(
+        126,
+        "upsert_shape",
+        json!({ "id": "arm", "kind": "box", "size": [100.0, 12.0, 6.0], "at": [50.0, 0.0, 0.0] }),
+    );
+    c.tool_ok(
+        127,
+        "add_region",
+        json!({ "id": "root", "selectors": [{"shape": "arm", "face": "nx"}] }),
+    );
+    c.tool_ok(
+        128,
+        "add_region",
+        json!({ "id": "tip", "selectors": [{"shape": "arm", "face": "px"}] }),
+    );
+    c.tool_ok(
+        129,
+        "add_support",
+        json!({ "id": "fix_root", "region": "root", "fixed": [true, true, true] }),
+    );
+    c.tool_ok(
+        130,
+        "add_load",
+        json!({ "id": "thrust", "region": "tip", "force": [0.0, 0.0, 25.0] }),
+    );
+
+    let sys_out = c.tool_ok(
+        131,
+        "upsert_system_block",
+        json!({
+            "id": "arm_electro_thermal_0d",
+            "title": "0D Motor ESC Thermal + 3D Arm Mass/Modal Coupling",
+            "sector": "Mechatronics",
+            "nodes": 1,
+            "extract_3d_lets": ["mass_g", "max_displacement", "mode_1_hz"],
+            "dofs": 4000,
+            "designs": [
+                { "name": "i_phase", "nominal": 18.0, "bounds": [5.0, 45.0], "unit": "A" }
+            ],
+            "epistemics": [
+                { "name": "r_th", "nominal": 2.2, "sigma": 0.25, "unit": "K/W" }
+            ],
+            "states": [
+                { "name": "t_esc", "init": "60", "scale": 100.0, "unit": "C" }
+            ],
+            "aux": [
+                { "name": "p_loss", "expr": "0.045 * i_phase * i_phase" },
+                { "name": "thrust_n", "expr": "1.6 * i_phase" }
+            ],
+            "residuals": [
+                { "state": "t_esc", "eq": "(t_esc - 25.0) / r_th - p_loss" }
+            ],
+            "objectives": [
+                { "name": "esc_temp", "expr": "t_esc", "reduce": "value", "kind": "upper", "limit": 95.0, "unit": "C" },
+                { "name": "arm_mass_ratio", "expr": "fea_mass_g / max(thrust_n, 1.0)", "reduce": "value", "kind": "minimize", "unit": "g/N" }
+            ],
+            "bindings": [
+                { "target": "thrust", "attr": "force_z", "expr": "thrust_n" }
+            ],
+            "solve_now": true
+        }),
+    );
+    assert_eq!(sys_out["system_id"], "arm_electro_thermal_0d", "{sys_out}");
+    assert!(
+        sys_out["injected_3d_lets"]["fea_mass_g"].as_f64().unwrap() > 10.0,
+        "{sys_out}"
+    );
+    assert!(
+        sys_out["injected_3d_lets"]["fea_mode1_hz"]
+            .as_f64()
+            .unwrap()
+            > 50.0,
+        "{sys_out}"
+    );
+    // T_esc = 25 + 2.2 * 0.045 * 18^2 = 57.076 C
+    let t_esc = sys_out["solved"]["analysis"]["objectives"][0]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (t_esc - 57.076).abs() < 1e-2,
+        "expected 57.076 C, got {t_esc}"
+    );
+
+    // 4. General-purpose solve_machine_twin with partial overrides + workpiece_material shorthand
+    let mt = c.tool_ok(
+        132,
+        "solve_machine_twin",
+        json!({
+            "preset": "generic_3axis_mill",
+            "workpiece_material": "al7075",
+            "tool": { "diameter_mm": 6.0, "stickout_mm": 22.0 },
+            "cutting": { "ap_mm": 1.0, "fz_mm": 0.04 },
+            "gcode": "G21\nG90\nM3 S12000\nG0 X20 Y20 Z5\nG1 Z-1 F150\nG1 X120 Y20 Z-1 F960\nG1 X120 Y80 Z-1 F960\n",
+            "map_n": 11
+        }),
+    );
+    assert!(
+        mt["plant_name"].as_str().unwrap().contains("3-Axis"),
+        "{mt}"
+    );
+    assert!(mt["stats"]["n_cutting"].as_u64().unwrap() > 0, "{mt}");
+    assert!(
+        mt["stats"]["improvement_pct"].as_f64().unwrap() > 50.0,
+        "{mt}"
+    );
 }
