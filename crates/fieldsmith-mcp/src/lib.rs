@@ -13,7 +13,8 @@
 //! method is `-32601`. A tool that cannot do its work returns a result with
 //! `isError: true` and a text message — tool errors are answers, not protocol errors.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -112,6 +113,76 @@ pub struct SharedWorkspaceState {
     pub activity_log: Vec<Value>,
 }
 
+/// Sanitize a caller-supplied `session_id` into a safe, path-traversal-free identifier.
+pub fn sanitize_session_id(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(96));
+    for ch in raw.trim().chars() {
+        if out.len() >= 96 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_start_matches('.').trim_matches('_');
+    if trimmed.is_empty() {
+        "default".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Resolve the persisted workspace `.json` file path for a given `(base_workspace, session_id, explicit_workspace)`.
+///
+/// - When `explicit_workspace` is provided: if it points to a directory (or lacks a `.json` suffix),
+///   resolves to `<explicit_workspace>/.fieldsmith-workspace.json`; otherwise uses that exact file path.
+/// - Otherwise when `base_workspace` is provided: `"default"` maps to `base_workspace` directly
+///   (preserving backward compatibility with V63 / single-workspace callers), and any named
+///   `session_id` maps to `<base_workspace_dir>/sessions/<sanitized_session_id>.json`.
+/// - When both are `None` (pure in-memory stdio server): returns `None`.
+pub fn resolve_session_workspace_path(
+    base_workspace: Option<&Path>,
+    session_id: Option<&str>,
+    explicit_workspace: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(raw) = explicit_workspace.map(str::trim).filter(|s| !s.is_empty()) {
+        let p = PathBuf::from(raw);
+        let is_json = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        if p.is_dir() || raw.ends_with('/') || raw.ends_with('\\') || !is_json {
+            return Some(p.join(".fieldsmith-workspace.json"));
+        }
+        return Some(p);
+    }
+    let base = base_workspace?;
+    let sid = session_id
+        .map(sanitize_session_id)
+        .unwrap_or_else(|| "default".to_string());
+    if sid == "default" {
+        Some(base.to_path_buf())
+    } else {
+        let parent = base
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Some(parent.join("sessions").join(format!("{sid}.json")))
+    }
+}
+
+#[derive(Clone, Default)]
+struct SessionSlot {
+    doc: Option<Document>,
+    workspace_path: Option<PathBuf>,
+    coupled_system_id: Option<String>,
+    design_p: Option<Vec<f64>>,
+    epistemic_theta: Option<Vec<f64>>,
+    remote_compute_url: Option<String>,
+}
+
 pub struct Server {
     doc: Option<Document>,
     workspace_path: Option<PathBuf>,
@@ -119,6 +190,9 @@ pub struct Server {
     design_p: Option<Vec<f64>>,
     epistemic_theta: Option<Vec<f64>>,
     remote_compute_url: Option<String>,
+    active_session_id: String,
+    base_workspace_path: Option<PathBuf>,
+    sessions: BTreeMap<String, SessionSlot>,
 }
 
 impl Server {
@@ -129,27 +203,109 @@ impl Server {
             .map(PathBuf::from);
         let mut srv = Self {
             doc: None,
-            workspace_path,
+            workspace_path: workspace_path.clone(),
             coupled_system_id: None,
             design_p: None,
             epistemic_theta: None,
             remote_compute_url: None,
+            active_session_id: "default".to_string(),
+            base_workspace_path: workspace_path,
+            sessions: BTreeMap::new(),
         };
         srv.load_workspace_if_present();
         srv
     }
 
     pub fn with_workspace(path: impl Into<PathBuf>) -> Self {
+        let p = path.into();
         let mut srv = Self {
             doc: None,
-            workspace_path: Some(path.into()),
+            workspace_path: Some(p.clone()),
             coupled_system_id: None,
             design_p: None,
             epistemic_theta: None,
             remote_compute_url: None,
+            active_session_id: "default".to_string(),
+            base_workspace_path: Some(p),
+            sessions: BTreeMap::new(),
         };
         srv.load_workspace_if_present();
         srv
+    }
+
+    /// Create a server rooted at `base_workspace` with an initial active named session and/or
+    /// explicit project workspace path (used by the multi-project HTTP MCP daemon).
+    pub fn with_session_workspace(
+        base_workspace: impl Into<PathBuf>,
+        session_id: Option<&str>,
+        explicit_workspace: Option<&str>,
+    ) -> Self {
+        let base = base_workspace.into();
+        let sid = session_id
+            .filter(|s| !s.trim().is_empty())
+            .map(sanitize_session_id)
+            .unwrap_or_else(|| "default".to_string());
+        let ws = resolve_session_workspace_path(Some(&base), Some(&sid), explicit_workspace);
+        let mut srv = Self {
+            doc: None,
+            workspace_path: ws,
+            coupled_system_id: None,
+            design_p: None,
+            epistemic_theta: None,
+            remote_compute_url: None,
+            active_session_id: sid,
+            base_workspace_path: Some(base),
+            sessions: BTreeMap::new(),
+        };
+        srv.load_workspace_if_present();
+        srv
+    }
+
+    fn snapshot_active_slot(&self) -> SessionSlot {
+        SessionSlot {
+            doc: self.doc.clone(),
+            workspace_path: self.workspace_path.clone(),
+            coupled_system_id: self.coupled_system_id.clone(),
+            design_p: self.design_p.clone(),
+            epistemic_theta: self.epistemic_theta.clone(),
+            remote_compute_url: self.remote_compute_url.clone(),
+        }
+    }
+
+    fn apply_slot(&mut self, slot: SessionSlot) {
+        self.doc = slot.doc;
+        self.workspace_path = slot.workspace_path;
+        self.coupled_system_id = slot.coupled_system_id;
+        self.design_p = slot.design_p;
+        self.epistemic_theta = slot.epistemic_theta;
+        self.remote_compute_url = slot.remote_compute_url;
+    }
+
+    fn switch_session(&mut self, session_id: Option<&str>, explicit_workspace: Option<&str>) {
+        let cur_id = self.active_session_id.clone();
+        let cur_slot = self.snapshot_active_slot();
+        self.sessions.insert(cur_id, cur_slot);
+
+        let target_id = if let Some(sid) = session_id.filter(|s| !s.trim().is_empty()) {
+            sanitize_session_id(sid)
+        } else if let Some(wp) = explicit_workspace.filter(|s| !s.trim().is_empty()) {
+            format!("ws_{}", sanitize_session_id(wp))
+        } else {
+            "default".to_string()
+        };
+
+        let resolved_ws = resolve_session_workspace_path(
+            self.base_workspace_path.as_deref(),
+            Some(&target_id),
+            explicit_workspace,
+        );
+        let mut next = self.sessions.get(&target_id).cloned().unwrap_or_default();
+        if resolved_ws.is_some() {
+            next.workspace_path = resolved_ws;
+        }
+        self.active_session_id = target_id;
+        self.apply_slot(next);
+        self.load_workspace_if_present();
     }
 
     fn load_workspace_if_present(&mut self) {
@@ -212,6 +368,11 @@ impl Server {
         if ws.activity_log.len() > 25 {
             let drain = ws.activity_log.len() - 25;
             ws.activity_log.drain(0..drain);
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
         }
         if let Ok(serialized) = serde_json::to_string_pretty(&ws) {
             let _ = std::fs::write(path, serialized);
@@ -283,11 +444,31 @@ impl Server {
 
     /// One tool. `Ok` is the tool's facts/artifact JSON (the tool result text);
     /// `Err` is the `isError: true` message string.
-    fn tool(&mut self, name: &str, args: Value) -> Result<Value, String> {
-        self.load_workspace_if_present();
+    fn tool(&mut self, name: &str, mut args: Value) -> Result<Value, String> {
+        let mut prev_session: Option<(String, Option<PathBuf>)> = None;
+        if name != "manage_sessions" {
+            let call_sid = args
+                .as_object_mut()
+                .and_then(|m| m.remove("session_id"))
+                .and_then(|v| v.as_str().map(str::to_string));
+            let call_wp = args
+                .as_object_mut()
+                .and_then(|m| m.remove("workspace_path"))
+                .and_then(|v| v.as_str().map(str::to_string));
+            if call_sid.is_some() || call_wp.is_some() {
+                prev_session = Some((self.active_session_id.clone(), self.workspace_path.clone()));
+                self.switch_session(call_sid.as_deref(), call_wp.as_deref());
+            } else {
+                self.load_workspace_if_present();
+            }
+        } else {
+            self.load_workspace_if_present();
+        }
         let cal_apply = args.get("apply").and_then(Value::as_bool).unwrap_or(true);
         let res = match name {
             "open" | "load_fsm" => self.open(args),
+            "save" => self.save(args),
+            "manage_sessions" => self.manage_sessions(args),
             "new_document" => self.new_document(args),
             "inspect" => self.inspect(args),
             "list_shapes" => self.list_shapes(args),
@@ -394,6 +575,17 @@ impl Server {
                 self.save_workspace_after_tool(name, &format!("Executed MCP tool `{name}`"));
             }
         }
+        let active_key = self.active_session_id.clone();
+        let active_snap = self.snapshot_active_slot();
+        self.sessions.insert(active_key, active_snap);
+        if let Some((prev_id, prev_ws)) = prev_session {
+            let slot = self.sessions.get(&prev_id).cloned().unwrap_or(SessionSlot {
+                workspace_path: prev_ws,
+                ..Default::default()
+            });
+            self.active_session_id = prev_id;
+            self.apply_slot(slot);
+        }
         res
     }
 
@@ -408,24 +600,289 @@ impl Server {
         }
     }
 
-    /// Exactly one of doc/docz (or fsm as alias for doc), through the shared loader;
-    /// the open is the session's state. A `doc` text import carries no grids, so
-    /// `missing_grids` names any mesh the session cannot yet evaluate.
+    /// Open the session's document from `.fsm` text (`doc`/`fsm`), base64 `.fsmz` (`docz`),
+    /// or a local repository file `path` (`.fsm` or `.fsmz`).
     fn open(&mut self, args: Value) -> Result<Value, String> {
         let doc = args
             .get("doc")
             .or_else(|| args.get("fsm"))
             .and_then(Value::as_str);
         let docz = args.get("docz").and_then(Value::as_str);
-        if doc.is_none() && docz.is_none() {
-            return Err(
-                "open: pass exactly one of doc/fsm (.fsm text) or docz (base64 .fsmz)".into(),
-            );
+        let file_path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let (d, opened_path) = if let Some(p) = file_path {
+            if doc.is_some() || docz.is_some() {
+                return Err("open: pass exactly one of doc/fsm, docz, or path".into());
+            }
+            let pb = PathBuf::from(p);
+            let is_fsmz = pb
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("fsmz"));
+            let loaded = if is_fsmz {
+                let bytes = std::fs::read(&pb)
+                    .map_err(|e| format!("open: failed to read {}: {e}", pb.display()))?;
+                let encoded = b64::encode(&bytes);
+                load_doc(None, Some(&encoded))?
+            } else {
+                let text = std::fs::read_to_string(&pb)
+                    .map_err(|e| format!("open: failed to read {}: {e}", pb.display()))?;
+                load_doc(Some(&text), None)?
+            };
+            (loaded, Some(pb.display().to_string()))
+        } else {
+            if doc.is_none() && docz.is_none() {
+                return Err(
+                    "open: pass exactly one of doc/fsm (.fsm text), docz (base64 .fsmz), or path"
+                        .into(),
+                );
+            }
+            (load_doc(doc, docz)?, None)
+        };
+
+        let mut summary = doc_summary(&d);
+        if let Some(p) = opened_path {
+            summary["path"] = json!(p);
         }
-        let d = load_doc(doc, docz)?;
-        let summary = doc_summary(&d);
         self.doc = Some(d);
         Ok(summary)
+    }
+
+    /// Save the active session's `.fsm` (or `.fsmz` archive) to a caller-specified `path` on disk.
+    fn save(&mut self, args: Value) -> Result<Value, String> {
+        let d = self.doc()?;
+        let path_str = text_field("path", &args)?;
+        let trimmed = path_str.trim();
+        if trimmed.is_empty() {
+            return Err("save: path must not be empty".into());
+        }
+        let pb = PathBuf::from(trimmed);
+        let fmt_arg = args
+            .get("format")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase());
+        let format = match fmt_arg.as_deref() {
+            Some("fsmz") => "fsmz",
+            Some("fsm") => "fsm",
+            Some(other) => {
+                return Err(format!(
+                    "save: invalid format {other:?} (expected \"fsm\" or \"fsmz\")"
+                ))
+            }
+            None => {
+                if pb
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("fsmz"))
+                {
+                    "fsmz"
+                } else {
+                    "fsm"
+                }
+            }
+        };
+        let create_dirs = args
+            .get("create_dirs")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        if create_dirs {
+            if let Some(parent) = pb.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        format!(
+                            "save: failed to create parent directory {}: {e}",
+                            parent.display()
+                        )
+                    })?;
+                }
+            }
+        }
+        let bytes = if format == "fsmz" {
+            let packed = fsmz::save(d)?;
+            std::fs::write(&pb, &packed)
+                .map_err(|e| format!("save: failed to write {}: {e}", pb.display()))?;
+            packed.len()
+        } else {
+            let text = fsm::print(d);
+            std::fs::write(&pb, text.as_bytes())
+                .map_err(|e| format!("save: failed to write {}: {e}", pb.display()))?;
+            text.len()
+        };
+        Ok(json!({
+            "path": pb.display().to_string(),
+            "format": format,
+            "bytes": bytes,
+            "session_id": self.active_session_id,
+            "name": d.name,
+            "shapes": d.node_ids().len(),
+            "problems": d.validate(),
+        }))
+    }
+
+    /// List, inspect, switch, or delete isolated multi-project MCP sessions.
+    fn manage_sessions(&mut self, args: Value) -> Result<Value, String> {
+        let action = args
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or("list")
+            .trim()
+            .to_ascii_lowercase();
+        let req_sid = args
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let req_wp = args
+            .get("workspace_path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        match action.as_str() {
+            "use" | "switch" | "select" => {
+                if req_sid.is_none() && req_wp.is_none() {
+                    return Err(
+                        "manage_sessions(use): pass session_id and/or workspace_path".into(),
+                    );
+                }
+                self.switch_session(req_sid, req_wp);
+                Ok(json!({
+                    "action": "use",
+                    "session_id": self.active_session_id,
+                    "workspace_path": self.workspace_path.as_ref().map(|p| p.display().to_string()),
+                    "has_doc": self.doc.is_some(),
+                    "doc_name": self.doc.as_ref().map(|d| d.name.clone()),
+                }))
+            }
+            "current" | "status" => Ok(json!({
+                "session_id": self.active_session_id,
+                "workspace_path": self.workspace_path.as_ref().map(|p| p.display().to_string()),
+                "has_doc": self.doc.is_some(),
+                "doc_name": self.doc.as_ref().map(|d| d.name.clone()),
+                "coupled_system_id": self.coupled_system_id,
+                "remote_compute_url": self.remote_compute_url,
+            })),
+            "delete" | "clear" => {
+                let sid = req_sid
+                    .map(sanitize_session_id)
+                    .ok_or_else(|| "manage_sessions(delete): missing session_id".to_string())?;
+                let removed_mem = self.sessions.remove(&sid).is_some();
+                let mut removed_disk = false;
+                if let Some(ws) = resolve_session_workspace_path(
+                    self.base_workspace_path.as_deref(),
+                    Some(&sid),
+                    req_wp,
+                ) {
+                    if ws.exists() && std::fs::remove_file(&ws).is_ok() {
+                        removed_disk = true;
+                    }
+                }
+                if self.active_session_id == sid {
+                    self.doc = None;
+                    self.coupled_system_id = None;
+                    self.design_p = None;
+                    self.epistemic_theta = None;
+                    self.remote_compute_url = None;
+                }
+                Ok(json!({
+                    "action": "delete",
+                    "session_id": sid,
+                    "removed_memory": removed_mem,
+                    "removed_disk": removed_disk,
+                }))
+            }
+            "list" => {
+                let mut listed: BTreeMap<String, Value> = BTreeMap::new();
+                // Current active session
+                listed.insert(
+                    self.active_session_id.clone(),
+                    json!({
+                        "session_id": self.active_session_id,
+                        "active": true,
+                        "workspace_path": self.workspace_path.as_ref().map(|p| p.display().to_string()),
+                        "has_doc": self.doc.is_some(),
+                        "doc_name": self.doc.as_ref().map(|d| d.name.clone()),
+                    }),
+                );
+                // Other in-memory sessions
+                for (sid, slot) in &self.sessions {
+                    listed.entry(sid.clone()).or_insert_with(|| {
+                        json!({
+                            "session_id": sid,
+                            "active": sid == &self.active_session_id,
+                            "workspace_path": slot.workspace_path.as_ref().map(|p| p.display().to_string()),
+                            "has_doc": slot.doc.is_some(),
+                            "doc_name": slot.doc.as_ref().map(|d| d.name.clone()),
+                        })
+                    });
+                }
+                // Persisted session files on disk
+                if let Some(ref base) = self.base_workspace_path {
+                    if base.exists() {
+                        if let Ok(raw) = std::fs::read_to_string(base) {
+                            if let Ok(ws) = serde_json::from_str::<SharedWorkspaceState>(&raw) {
+                                listed.entry("default".to_string()).or_insert_with(|| {
+                                    json!({
+                                        "session_id": "default",
+                                        "active": self.active_session_id == "default",
+                                        "workspace_path": base.display().to_string(),
+                                        "revision": ws.revision,
+                                        "updated_at_ms": ws.updated_at_ms,
+                                        "last_tool": ws.last_tool,
+                                        "has_doc": ws.doc_fsm.is_some(),
+                                    })
+                                });
+                            }
+                        }
+                    }
+                    let sessions_dir = base
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or_else(|| Path::new("."))
+                        .join("sessions");
+                    if let Ok(rd) = std::fs::read_dir(&sessions_dir) {
+                        for entry in rd.flatten() {
+                            let p = entry.path();
+                            if p.extension().and_then(|e| e.to_str()) != Some("json") {
+                                continue;
+                            }
+                            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+                                continue;
+                            };
+                            if let Ok(raw) = std::fs::read_to_string(&p) {
+                                if let Ok(ws) = serde_json::from_str::<SharedWorkspaceState>(&raw) {
+                                    listed.insert(
+                                        stem.to_string(),
+                                        json!({
+                                            "session_id": stem,
+                                            "active": self.active_session_id == stem,
+                                            "workspace_path": p.display().to_string(),
+                                            "revision": ws.revision,
+                                            "updated_at_ms": ws.updated_at_ms,
+                                            "last_tool": ws.last_tool,
+                                            "has_doc": ws.doc_fsm.is_some(),
+                                        }),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                let sessions: Vec<Value> = listed.into_values().collect();
+                Ok(json!({
+                    "active_session_id": self.active_session_id,
+                    "count": sessions.len(),
+                    "sessions": sessions,
+                }))
+            }
+            other => Err(format!(
+                "manage_sessions: unknown action {other:?} (expected list|current|use|delete)"
+            )),
+        }
     }
 
     /// Reset workspace to a clean .fsm document with optional name and material.
@@ -3180,12 +3637,40 @@ fn parse_drone_antenna_spec(args: &Value) -> DroneAntennaDesignSpec {
 }
 
 /// The tool catalogue, parsed once. Named exactly; the schemas state the typed shapes
-/// the handlers deserialize into.
+/// the handlers deserialize into, and every tool automatically accepts optional
+/// `session_id` and `workspace_path` routing keys for multi-project isolation.
 fn tools_catalog() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| {
-        serde_json::from_str(TOOLS_JSON)
-            .expect("the tool catalogue is a constant with known-good JSON")
+        let mut val: Value = serde_json::from_str(TOOLS_JSON)
+            .expect("the tool catalogue is a constant with known-good JSON");
+        if let Some(arr) = val.as_array_mut() {
+            for tool in arr {
+                if let Some(schema) = tool.get_mut("inputSchema").and_then(Value::as_object_mut) {
+                    if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
+                        schema.remove("additionalProperties");
+                    }
+                    let props = schema
+                        .entry("properties".to_string())
+                        .or_insert_with(|| json!({}));
+                    if let Some(pmap) = props.as_object_mut() {
+                        pmap.entry("session_id".to_string()).or_insert_with(|| {
+                            json!({
+                                "type": "string",
+                                "description": "Optional isolated project session id (e.g. 'darter', 'esp138d-re', 'lr2021-elrs'); defaults to active session."
+                            })
+                        });
+                        pmap.entry("workspace_path".to_string()).or_insert_with(|| {
+                            json!({
+                                "type": "string",
+                                "description": "Optional explicit project directory or .json workspace file path for isolated persistence."
+                            })
+                        });
+                    }
+                }
+            }
+        }
+        val
     })
 }
 
@@ -3196,7 +3681,9 @@ impl Default for Server {
 }
 
 const TOOLS_JSON: &str = r#"[
- {"name":"open","description":"Open the session's document (.fsm text or base64 .fsmz). Exactly one of doc/docz.","inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"fsm":{"type":"string"},"docz":{"type":"string"}}}},
+ {"name":"open","description":"Open the session's document from `.fsm` text (`doc`/`fsm`), base64 `.fsmz` (`docz`), or a repository file `path` (`.fsm` or `.fsmz`).","inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"fsm":{"type":"string"},"docz":{"type":"string"},"path":{"type":"string"}}}},
+ {"name":"save","description":"Save the active session document to a caller-specified repository file `path` as canonical `.fsm` text or `.fsmz` archive (inferred from extension or `format`).","inputSchema":{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["fsm","fsmz"]},"create_dirs":{"type":"boolean"}}}},
+ {"name":"manage_sessions","description":"List, inspect (`current`), switch (`use`), or remove (`delete`) isolated multi-project MCP sessions backed by per-session workspace files.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","current","use","delete"]},"session_id":{"type":"string"},"workspace_path":{"type":"string"}}}},
  {"name":"new_document","description":"Reset the session workspace to a fresh empty .fsm document with optional `name` and `material`.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"material":{"type":"string"}}}},
  {"name":"inspect","description":"The open document's analysis setup: regions, supports, loads, temperatures, convections, heat fluxes, custom materials, coupled system, asserts, fill, solve settings, validate problems, missing mesh grids.","inputSchema":{"type":"object","additionalProperties":false}},
  {"name":"list_shapes","description":"Inspect the open document's 3D CSG/SDF shape tree (`shapes`), `lets` variables, and `consumed` expressions.","inputSchema":{"type":"object","additionalProperties":false}},

@@ -113,6 +113,8 @@ fn tools_list_is_an_array_of_the_ten_tools() {
         names,
         vec![
             "open",
+            "save",
+            "manage_sessions",
             "new_document",
             "inspect",
             "list_shapes",
@@ -1552,4 +1554,77 @@ fn coupled_channel_porous_fill_and_fixed_point_over_mcp() {
     let ver = c.tool_ok(104, "verify", json!({ "dofs": 14000 }));
     assert_eq!(ver["status"], "ok", "{ver}");
     assert_eq!(ver["verification"]["all_passed"], true, "{ver}");
+}
+
+#[test]
+fn multi_project_sessions_and_save_roundtrip_over_mcp() {
+    let mut c = Client::spawn();
+    c.initialize();
+
+    let tmp_dir =
+        std::env::temp_dir().join(format!("fieldsmith-proto-sessions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    // Isolated named sessions do not overwrite each other in stdio mode
+    c.tool_ok(
+        110,
+        "new_document",
+        json!({ "session_id": "darter", "name": "DarterArm", "material": "petg" }),
+    );
+    c.tool_ok(
+        111,
+        "upsert_shape",
+        json!({ "session_id": "darter", "id": "arm", "kind": "box", "size": [120.0, 14.0, 5.0] }),
+    );
+    c.tool_ok(
+        112,
+        "new_document",
+        json!({ "session_id": "lr2021", "name": "Lr2021Case", "material": "al6061_t6" }),
+    );
+    c.tool_ok(
+        113,
+        "upsert_shape",
+        json!({ "session_id": "lr2021", "id": "case", "kind": "box", "size": [32.0, 22.0, 8.0] }),
+    );
+
+    let insp_darter = c.tool_ok(114, "inspect", json!({ "session_id": "darter" }));
+    assert_eq!(insp_darter["name"], "DarterArm");
+    assert_eq!(insp_darter["material"], "petg");
+
+    let insp_lr = c.tool_ok(115, "inspect", json!({ "session_id": "lr2021" }));
+    assert_eq!(insp_lr["name"], "Lr2021Case");
+    assert_eq!(insp_lr["material"], "al6061_t6");
+
+    // Save `.fsm` and `.fsmz` to disk and reopen in a clean session
+    let fsm_path = tmp_dir.join("darter-arm.fsm");
+    let fsmz_path = tmp_dir.join("lr2021-case.fsmz");
+    let saved_fsm = c.tool_ok(
+        116,
+        "save",
+        json!({ "session_id": "darter", "path": fsm_path.display().to_string() }),
+    );
+    assert_eq!(saved_fsm["format"], "fsm");
+    assert!(fsm_path.exists());
+
+    let saved_fsmz = c.tool_ok(
+        117,
+        "save",
+        json!({ "session_id": "lr2021", "path": fsmz_path.display().to_string() }),
+    );
+    assert_eq!(saved_fsmz["format"], "fsmz");
+    assert!(fsmz_path.exists());
+
+    let reopened = c.tool_ok(
+        118,
+        "open",
+        json!({ "session_id": "verify_reload", "path": fsmz_path.display().to_string() }),
+    );
+    assert_eq!(reopened["name"], "Lr2021Case");
+    assert_eq!(reopened["shapes"], 1);
+
+    let listed = c.tool_ok(119, "manage_sessions", json!({ "action": "list" }));
+    assert!(listed["count"].as_u64().unwrap() >= 3, "{listed}");
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,7 +24,65 @@ use fieldsmith_api::respond;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::{Server, SharedWorkspaceState};
+use crate::{resolve_session_workspace_path, sanitize_session_id, Server, SharedWorkspaceState};
+
+type SessionLocks = Arc<Mutex<BTreeMap<String, Arc<Mutex<()>>>>>;
+
+static NEXT_SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn lock_for_session(locks: &SessionLocks, key: &str) -> Arc<Mutex<()>> {
+    let mut map = locks.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(
+        map.entry(key.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(()))),
+    )
+}
+
+fn parse_query_params(raw_target: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some((_, q)) = raw_target.split_once('?') else {
+        return out;
+    };
+    for pair in q.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        out.insert(percent_decode(k), percent_decode(v));
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        if bytes[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
 
 pub const DISCOVERY_UDP_PORT: u16 = 18790;
 pub const DISCOVERY_MAGIC: &[u8] = b"FIELDSMITH_DISCOVER_V1";
@@ -165,7 +224,7 @@ pub fn spawn_http_server(cfg: ServeConfig) -> std::io::Result<RunningServer> {
     let local_addr = listener.local_addr()?;
     spawn_udp_discovery_responder(local_addr.port(), cfg.workspace_path.clone());
     let shared_cfg = Arc::new(cfg);
-    let mcp_lock = Arc::new(Mutex::new(()));
+    let session_locks: SessionLocks = Arc::new(Mutex::new(BTreeMap::new()));
     let port = local_addr.port();
 
     std::thread::Builder::new()
@@ -176,7 +235,7 @@ pub fn spawn_http_server(cfg: ServeConfig) -> std::io::Result<RunningServer> {
                     continue;
                 };
                 let c = Arc::clone(&shared_cfg);
-                let l = Arc::clone(&mcp_lock);
+                let l = Arc::clone(&session_locks);
                 std::thread::spawn(move || {
                     let _ = handle_connection(stream, &c, &l, port);
                 });
@@ -202,13 +261,13 @@ pub fn run_http_server_blocking(cfg: ServeConfig) -> std::io::Result<()> {
             .unwrap_or(1)
     );
     let shared_cfg = Arc::new(cfg);
-    let mcp_lock = Arc::new(Mutex::new(()));
+    let session_locks: SessionLocks = Arc::new(Mutex::new(BTreeMap::new()));
     for incoming in listener.incoming() {
         let Ok(stream) = incoming else {
             continue;
         };
         let c = Arc::clone(&shared_cfg);
-        let l = Arc::clone(&mcp_lock);
+        let l = Arc::clone(&session_locks);
         std::thread::spawn(move || {
             let _ = handle_connection(stream, &c, &l, port);
         });
@@ -575,7 +634,7 @@ pub fn discover_peers(
 fn handle_connection(
     mut stream: TcpStream,
     cfg: &ServeConfig,
-    mcp_lock: &Mutex<()>,
+    session_locks: &SessionLocks,
     listen_port: u16,
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -590,8 +649,10 @@ fn handle_connection(
     let method = parts[0];
     let raw_target = parts[1];
     let path_only = raw_target.split('?').next().unwrap_or("/");
+    let query = parse_query_params(raw_target);
 
     let mut content_length: usize = 0;
+    let mut header_session_id: Option<String> = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -602,8 +663,12 @@ fn handle_connection(
             break;
         }
         if let Some((k, v)) = trimmed.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                content_length = v.trim().parse::<usize>().unwrap_or(0);
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("content-length") {
+                content_length = val.parse::<usize>().unwrap_or(0);
+            } else if key.eq_ignore_ascii_case("mcp-session-id") && !val.is_empty() {
+                header_session_id = Some(val.to_string());
             }
         }
     }
@@ -617,6 +682,16 @@ fn handle_connection(
         reader.read_exact(&mut body_bytes)?;
     }
     let body_str = String::from_utf8_lossy(&body_bytes);
+    let query_sid = query
+        .get("session")
+        .or_else(|| query.get("session_id"))
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty());
+    let query_wp = query
+        .get("workspace")
+        .or_else(|| query.get("workspace_path"))
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty());
 
     match (method, path_only) {
         ("GET", "/api/health") => {
@@ -694,7 +769,8 @@ fn handle_connection(
             )
         }
         ("POST", "/api/peers/connect") => {
-            let _guard = mcp_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let lock = lock_for_session(session_locks, "default");
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
             let incoming: Value = match serde_json::from_str(&body_str) {
                 Ok(v) => v,
                 Err(e) => return write_json(&mut stream, 400, &json!({ "error": e.to_string() })),
@@ -795,18 +871,54 @@ fn handle_connection(
                 }),
             )
         }
+        ("GET", "/api/sessions") => {
+            let mut srv = Server::with_workspace(&cfg.workspace_path);
+            let req = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": "manage_sessions", "arguments": { "action": "list" } }
+            });
+            let reply = srv.handle(&req.to_string()).unwrap_or_default();
+            let parsed: Value = serde_json::from_str(&reply).unwrap_or_else(|_| json!({}));
+            let payload = parsed
+                .pointer("/result/content/0/text")
+                .and_then(Value::as_str)
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .unwrap_or_else(|| json!({ "sessions": [] }));
+            write_json(&mut stream, 200, &payload)
+        }
         ("GET", "/api/workspace") => {
-            let ws = read_workspace_file(&cfg.workspace_path);
+            let ws_path = resolve_session_workspace_path(
+                Some(&cfg.workspace_path),
+                query_sid.or(header_session_id.as_deref()),
+                query_wp,
+            )
+            .unwrap_or_else(|| cfg.workspace_path.clone());
+            let ws = read_workspace_file(&ws_path);
             let val = serde_json::to_value(ws).unwrap_or_else(|_| json!({}));
             write_json(&mut stream, 200, &val)
         }
         ("POST", "/api/workspace") => {
-            let _guard = mcp_lock.lock().unwrap_or_else(|e| e.into_inner());
             let incoming: Value = match serde_json::from_str(&body_str) {
                 Ok(v) => v,
                 Err(e) => return write_json(&mut stream, 400, &json!({ "error": e.to_string() })),
             };
-            let mut ws = read_workspace_file(&cfg.workspace_path);
+            let eff_sid = incoming
+                .get("session_id")
+                .and_then(Value::as_str)
+                .or(query_sid)
+                .or(header_session_id.as_deref());
+            let eff_wp = incoming
+                .get("workspace_path")
+                .and_then(Value::as_str)
+                .or(query_wp);
+            let ws_path =
+                resolve_session_workspace_path(Some(&cfg.workspace_path), eff_sid, eff_wp)
+                    .unwrap_or_else(|| cfg.workspace_path.clone());
+            let lock = lock_for_session(session_locks, &ws_path.display().to_string());
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ws = read_workspace_file(&ws_path);
             if let Some(expected_rev) = incoming.get("expected_revision").and_then(Value::as_u64) {
                 if ws.revision != expected_rev {
                     return write_json(
@@ -873,18 +985,39 @@ fn handle_connection(
                 let drain = ws.activity_log.len() - 25;
                 ws.activity_log.drain(0..drain);
             }
-            write_workspace_file(&cfg.workspace_path, &ws);
+            write_workspace_file(&ws_path, &ws);
             let val = serde_json::to_value(ws).unwrap_or_else(|_| json!({}));
             write_json(&mut stream, 200, &val)
         }
         ("POST", "/api/mcp") => {
-            let _guard = mcp_lock.lock().unwrap_or_else(|e| e.into_inner());
             let parsed: Value = match serde_json::from_str(&body_str) {
                 Ok(v) => v,
                 Err(e) => return write_json(&mut stream, 400, &json!({ "error": e.to_string() })),
             };
+            let arg_sid: Option<String> = parsed
+                .pointer("/params/arguments/session_id")
+                .or_else(|| parsed.pointer("/arguments/session_id"))
+                .or_else(|| parsed.get("session_id"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let arg_wp: Option<String> = parsed
+                .pointer("/params/arguments/workspace_path")
+                .or_else(|| parsed.pointer("/arguments/workspace_path"))
+                .or_else(|| parsed.get("workspace_path"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let eff_sid = arg_sid
+                .as_deref()
+                .or(query_sid)
+                .or(header_session_id.as_deref());
+            let eff_wp = arg_wp.as_deref().or(query_wp);
+            let ws_path =
+                resolve_session_workspace_path(Some(&cfg.workspace_path), eff_sid, eff_wp)
+                    .unwrap_or_else(|| cfg.workspace_path.clone());
+            let lock = lock_for_session(session_locks, &ws_path.display().to_string());
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(expected_rev) = parsed.get("expected_revision").and_then(Value::as_u64) {
-                let ws_now = read_workspace_file(&cfg.workspace_path);
+                let ws_now = read_workspace_file(&ws_path);
                 if ws_now.revision != expected_rev {
                     return write_json(
                         &mut stream,
@@ -929,13 +1062,13 @@ fn handle_connection(
                 })
             };
 
-            let mut srv = Server::with_workspace(&cfg.workspace_path);
+            let mut srv = Server::with_session_workspace(&cfg.workspace_path, eff_sid, eff_wp);
             let reply_str = srv
                 .handle(&rpc_req.to_string())
                 .unwrap_or_else(|| "{}".to_string());
             let rpc_val: Value =
                 serde_json::from_str(&reply_str).unwrap_or_else(|_| json!({ "raw": reply_str }));
-            let ws = read_workspace_file(&cfg.workspace_path);
+            let ws = read_workspace_file(&ws_path);
             write_json(
                 &mut stream,
                 200,
@@ -946,15 +1079,67 @@ fn handle_connection(
             )
         }
         ("POST", "/mcp") => {
-            let _guard = mcp_lock.lock().unwrap_or_else(|e| e.into_inner());
-            let mut srv = Server::with_workspace(&cfg.workspace_path);
-            let reply_str = srv.handle(&body_str).unwrap_or_default();
-            write_bytes_with_isolation(
-                &mut stream,
-                200,
-                "application/json; charset=utf-8",
-                reply_str.as_bytes(),
-            )
+            let parsed_opt = serde_json::from_str::<Value>(&body_str).ok();
+            let rpc_method = parsed_opt
+                .as_ref()
+                .and_then(|v| v.get("method"))
+                .and_then(Value::as_str);
+            let arg_sid = parsed_opt
+                .as_ref()
+                .and_then(|v| v.pointer("/params/arguments/session_id"))
+                .and_then(Value::as_str);
+            let arg_wp = parsed_opt
+                .as_ref()
+                .and_then(|v| v.pointer("/params/arguments/workspace_path"))
+                .and_then(Value::as_str);
+            let mut resp_session_id = query_sid
+                .map(sanitize_session_id)
+                .or_else(|| header_session_id.as_deref().map(sanitize_session_id));
+            if rpc_method == Some("initialize") && resp_session_id.is_none() {
+                let seq = NEXT_SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+                resp_session_id = Some(format!("mcp-{:x}-{seq}", now_ms()));
+            }
+            let eff_sid = arg_sid.or(resp_session_id.as_deref());
+            let eff_wp = arg_wp.or(query_wp);
+            let ws_path =
+                resolve_session_workspace_path(Some(&cfg.workspace_path), eff_sid, eff_wp)
+                    .unwrap_or_else(|| cfg.workspace_path.clone());
+            let lock = lock_for_session(session_locks, &ws_path.display().to_string());
+            let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut srv = Server::with_session_workspace(&cfg.workspace_path, eff_sid, eff_wp);
+            match srv.handle(&body_str) {
+                Some(reply_str) => write_bytes_with_session(
+                    &mut stream,
+                    200,
+                    "application/json; charset=utf-8",
+                    reply_str.as_bytes(),
+                    resp_session_id.as_deref(),
+                ),
+                None => write_bytes_with_session(
+                    &mut stream,
+                    202,
+                    "text/plain; charset=utf-8",
+                    b"",
+                    resp_session_id.as_deref(),
+                ),
+            }
+        }
+        ("DELETE", "/mcp") => {
+            let sid = query_sid
+                .map(sanitize_session_id)
+                .or_else(|| header_session_id.as_deref().map(sanitize_session_id));
+            if let Some(ref s) = sid {
+                if s != "default" {
+                    if let Some(ws) = resolve_session_workspace_path(
+                        Some(&cfg.workspace_path),
+                        Some(s.as_str()),
+                        None,
+                    ) {
+                        let _ = std::fs::remove_file(ws);
+                    }
+                }
+            }
+            write_empty_cors(&mut stream, 204)
         }
         ("GET", "/mcp") => write_bytes_with_isolation(
             &mut stream,
@@ -1055,8 +1240,9 @@ fn write_empty_cors(stream: &mut TcpStream, code: u16) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {code} {}\r\n\
          Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
          Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version\r\n\
+         Access-Control-Expose-Headers: Mcp-Session-Id\r\n\
          Content-Length: 0\r\n\
          Connection: close\r\n\r\n",
         status_text(code)
@@ -1076,16 +1262,32 @@ fn write_bytes_with_isolation(
     content_type: &str,
     bytes: &[u8],
 ) -> std::io::Result<()> {
+    write_bytes_with_session(stream, code, content_type, bytes, None)
+}
+
+fn write_bytes_with_session(
+    stream: &mut TcpStream,
+    code: u16,
+    content_type: &str,
+    bytes: &[u8],
+    session_id: Option<&str>,
+) -> std::io::Result<()> {
+    let session_hdr = match session_id {
+        Some(s) if !s.is_empty() => format!("Mcp-Session-Id: {s}\r\n"),
+        _ => String::new(),
+    };
     let head = format!(
         "HTTP/1.1 {code} {}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
+         {session_hdr}\
          Cross-Origin-Opener-Policy: same-origin\r\n\
          Cross-Origin-Embedder-Policy: require-corp\r\n\
          Cross-Origin-Resource-Policy: cross-origin\r\n\
          Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
          Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version\r\n\
+         Access-Control-Expose-Headers: Mcp-Session-Id\r\n\
          Connection: close\r\n\r\n",
         status_text(code),
         bytes.len()
@@ -1265,5 +1467,121 @@ mod tests {
 
         let _ = std::fs::remove_file(&ws_phone);
         let _ = std::fs::remove_file(&ws_workstation);
+    }
+
+    #[test]
+    fn http_mcp_streamable_sessions_and_save_isolation() {
+        let pid = std::process::id();
+        let tmp_dir = std::env::temp_dir().join(format!("fieldsmith-http-sessions-{pid}"));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+        let base_ws = tmp_dir.join("default-workspace.json");
+
+        let srv = spawn_http_server(ServeConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            workspace_path: base_ws.clone(),
+            web_dir: None,
+        })
+        .expect("spawn http server");
+        let addr = srv.local_addr();
+
+        let post_mcp = |body: &str, hdr_sid: Option<&str>| -> String {
+            let sid_line = hdr_sid
+                .map(|s| format!("Mcp-Session-Id: {s}\r\n"))
+                .unwrap_or_default();
+            let req = format!(
+                "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{sid_line}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let mut stream = TcpStream::connect(addr).expect("connect /mcp");
+            stream.write_all(req.as_bytes()).expect("write /mcp");
+            let mut resp = String::new();
+            stream.read_to_string(&mut resp).expect("read /mcp");
+            resp
+        };
+
+        // 1. initialize returns Mcp-Session-Id header
+        let r_init = post_mcp(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}"#,
+            None,
+        );
+        assert!(r_init.contains("200 OK"), "r_init={r_init}");
+        let hdr_sid = r_init
+            .lines()
+            .find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.trim()
+                    .eq_ignore_ascii_case("mcp-session-id")
+                    .then(|| v.trim().to_string())
+            })
+            .expect("expected Mcp-Session-Id header");
+
+        // 2. Notification returns 202 Accepted with empty body
+        let r_notif = post_mcp(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            Some(&hdr_sid),
+        );
+        assert!(r_notif.contains("202 Accepted"), "r_notif={r_notif}");
+
+        // 3. Two distinct project sessions stay isolated on the shared daemon
+        let r_a = post_mcp(
+            &json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": { "name": "new_document", "arguments": { "session_id": "darter", "name": "DarterFrame", "material": "petg" } }
+            })
+            .to_string(),
+            Some(&hdr_sid),
+        );
+        assert!(r_a.contains("DarterFrame"), "r_a={r_a}");
+
+        let r_b = post_mcp(
+            &json!({
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": { "name": "new_document", "arguments": { "session_id": "esp138d-re", "name": "Esp138dEnclosure", "material": "alsi10mg" } }
+            })
+            .to_string(),
+            Some(&hdr_sid),
+        );
+        assert!(r_b.contains("Esp138dEnclosure"), "r_b={r_b}");
+
+        let r_check_a = post_mcp(
+            &json!({
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": { "name": "inspect", "arguments": { "session_id": "darter" } }
+            })
+            .to_string(),
+            Some(&hdr_sid),
+        );
+        assert!(r_check_a.contains("DarterFrame"), "r_check_a={r_check_a}");
+        assert!(
+            !r_check_a.contains("Esp138dEnclosure"),
+            "r_check_a={r_check_a}"
+        );
+
+        // 4. Explicit save + open(path=...) into a third session
+        let out_fsm = tmp_dir.join("darter-saved.fsm");
+        let r_save = post_mcp(
+            &json!({
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": { "name": "save", "arguments": { "session_id": "darter", "path": out_fsm.display().to_string() } }
+            })
+            .to_string(),
+            Some(&hdr_sid),
+        );
+        assert!(r_save.contains("darter-saved.fsm"), "r_save={r_save}");
+        assert!(out_fsm.exists(), "expected saved fsm on disk");
+
+        let r_open = post_mcp(
+            &json!({
+                "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                "params": { "name": "open", "arguments": { "session_id": "reloaded", "path": out_fsm.display().to_string() } }
+            })
+            .to_string(),
+            Some(&hdr_sid),
+        );
+        assert!(r_open.contains("DarterFrame"), "r_open={r_open}");
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }
