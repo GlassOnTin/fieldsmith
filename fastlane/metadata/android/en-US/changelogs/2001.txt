@@ -1,4 +1,7 @@
 v0.20.0:
-- The full benchmark library is now documented: all 53 literate sheets (A1-A25, T1-T28) are indexed and have a markdown mirror, generated from each sheet's literate header.
-- A new CI gate checks that every shipped sheet is indexed and mirrored and that every verification claim links the report it names.
-- Verification provenance corrected across nine sheets so badges, headers, and mirrors agree on the shipped report.
+- MCP server: multi-project session isolation with save/open(path), Streamable HTTP /mcp transport, declarative 0D/1D system authoring, material and fixing catalog discovery, and closed-form Hertz contact.
+- Machine Twin: a .fsm machine statement, directional compliance and thermal model for the Duet gantry, vector compensation, and the solve_machine_twin MCP tool (verified V80-V82).
+- RF tools: general antenna analysis (dipole, monopole, patch, helical, inverted-F), L/Pi/T impedance matching, and Touchstone .s1p/.s2p import and export with VNA anchoring (V84).
+- Pillar II closure: 1D/2D system profiles projected onto 3D surfaces for T8/T9/T17/A23, radial and porous-fill channel sections, and the Aitken 3D-1D fixed-point solver (V67-V74, V83).
+- Verification: V61-V78 ship for capillary, free-surface, exokey clamp trades, and the T16 VNA workbench; the full 53-sheet library is indexed with generated markdown mirrors and a provenance gate.
+- Performance: threaded-wasm cold load trimmed under the 3 MB budget and the browser budget referee reconciled to measured runs.
